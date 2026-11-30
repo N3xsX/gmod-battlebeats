@@ -7,6 +7,9 @@ local LerpColor = shared.LerpColor
 local ColA = shared.ColA
 local animHover = shared.animHover
 local drawBlur = shared.drawBlur
+local makeSwitch= shared.makeSwitch
+local makeSearch = shared.makeSearch
+local makeScroll = shared.makeScroll
 
 local C = shared.Colors
 local TL, TC, TR = TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER, TEXT_ALIGN_RIGHT
@@ -835,7 +838,7 @@ local function buildTabs(ui, onChange)
     local function addTab(dock, filter, phrase, literal)
         local b = vgui.Create("DButton", bar)
         b:Dock(dock)
-        b:SetWide(320)
+        b:SetWide(245)
         b:SetText("")
         b:SetEnabled(not ui.debugMode)
         local label = literal and phrase or language.GetPhrase(phrase)
@@ -858,7 +861,8 @@ local function buildTabs(ui, onChange)
     end
     addTab(LEFT, "packages", "btb.ps.tab_packs")
     addTab(LEFT, "playlists", "btb.ps.tab_playlists")
-    addTab(FILL, "soundscripts", "Soundscripts", true)
+    addTab(LEFT, "soundscripts", "Soundscripts", true)
+    addTab(FILL, "radio", "Radio", true)
 end
 
 --MARK:Soundscripts
@@ -1408,6 +1412,391 @@ local function buildPlayerPanel(ui)
     return panel
 end
 
+--MARK:Radio
+local function radioBool(cvarName)
+    local cvar = GetConVar(cvarName)
+    return cvar ~= nil and cvar:GetBool()
+end
+
+local fitCache = {}
+local function fitText(text, font, maxW)
+    local key = font .. "|" .. maxW .. "|" .. text
+    if fitCache[key] then return fitCache[key] end
+
+    surface.SetFont(font)
+    local result = text
+
+    if surface.GetTextSize(result) > maxW then
+        while #result > 1 and surface.GetTextSize(utf8.sub(result, 1, -2) .. "...") > maxW do
+            result = utf8.sub(result, 1, -2)
+        end
+        result = result .. "..."
+    end
+
+    fitCache[key] = result
+    return result
+end
+
+local function formatAgo(timestamp)
+    local diff = math.max(os.time() - (timestamp or 0), 0)
+    if diff < 60 then return "just now" end
+    if diff < 3600 then return math.floor(diff / 60) .. " min ago" end
+    if diff < 86400 then return math.floor(diff / 3600) .. " h ago" end
+    return math.floor(diff / 86400) .. " d ago"
+end
+
+local function buildRadioTab(ui)
+    local div = ui.scrollPanel:Add("DPanel")
+    div:Dock(TOP)
+    div:SetTall(30)
+    div:DockMargin(20, 10, 20, 0)
+    div.Paint = function(self, w, h)
+        draw.RoundedBox(2, 0, h / 2, w, 3, P.Divider)
+    end
+
+    local linkRow = ui.scrollPanel:Add("DPanel")
+    linkRow:Dock(TOP)
+    linkRow:SetTall(34)
+    linkRow:DockMargin(15, 0, 15, 5)
+    linkRow.Paint = nil
+
+    local entry
+    local function startFromEntry()
+        local link = entry:GetValue()
+        if not btb.playRadio(link) then
+            notification.AddLegacy("Invalid YouTube link", NOTIFY_ERROR, 3)
+            return
+        end
+        entry:SetText("")
+        btb.radioLastLink = ""
+    end
+    entry = makeSearch(linkRow, 0, 0, 870, 34, "Paste a YouTube link and press Enter", function(value)
+        btb.radioLastLink = value
+    end)
+    entry:SetText(btb.radioLastLink or "")
+    entry.OnEnter = startFromEntry
+    activeTextEntries.radioBox = entry
+
+    local linkPlay = vgui.Create("DButton", linkRow)
+    linkPlay:SetText("Play")
+    linkPlay:SetFont("DermaDefaultBold")
+    linkPlay:SetTextColor(color_white)
+    linkPlay:BTB_SetButton(C.Yellow, C.C70, P.C80)
+    linkPlay.DoClick = function()
+        surface.PlaySound(btbClickSnd)
+        startFromEntry()
+    end
+
+    linkRow.PerformLayout = function(self, w, h)
+        linkPlay:SetSize(100, h)
+        linkPlay:SetPos(w - 100, 0)
+        entry:SetSize(w - 110, h)
+        entry:SetPos(0, 0)
+    end
+
+    local panel = ui.scrollPanel:Add("DPanel")
+    panel:Dock(TOP)
+    panel:SetTall(170)
+    panel:DockMargin(15, 0, 15, 5)
+
+    local stopBtn = flatButton(panel, "■", 0, 0, 40, "Stop", function()
+        btb.stopRadio(true)
+    end)
+
+    local backBtn = flatButton(panel, "-5", 0, 0, 70, "Back 5 seconds", function()
+        local radio = btb.getRadio()
+        if radio then radio:seekBy(-5) end
+    end)
+
+    local playPause = flatButton(panel, "▶", 0, 0, 50, nil, function()
+        if btb.getRadio() then
+            btb.toggleRadioPause()
+        else
+            startFromEntry()
+        end
+    end)
+
+    local forwardBtn = flatButton(panel, "+5", 0, 0, 70, "Forward 5 seconds", function()
+        local radio = btb.getRadio()
+        if radio then radio:seekBy(5) end
+    end)
+
+    local loopBtn = flatButton(panel, "↻", 0, 0, 40, "Loop", function()
+        btb.setRadioLoop(not btb.isRadioLoop())
+    end)
+
+    local radioMenu
+    local function addSwitchRow(menu, text, tip, cvarName, isDimmed)
+        local row = vgui.Create("DPanel", menu)
+        row:SetTall(34)
+        row:SetWide(230)
+        row.Paint = function(self, w, h)
+            local dim = isDimmed and isDimmed() or false
+            draw.SimpleText(text, "DermaDefaultBold", 12, h / 2, ColA(color_white, dim and 110 or 255), TL, TC)
+        end
+
+        local switch = makeSwitch(row, 0, 0, function()
+            return radioBool(cvarName)
+        end, function(new)
+            RunConsoleCommand(cvarName, new and "1" or "0")
+        end)
+        switch:SetTooltip(tip)
+        switch:SetTooltipPanelOverride("BattleBeatsTooltip")
+
+        row.PerformLayout = function(self, w, h)
+            switch:SetPos(w - switch:GetWide() - 12, (h - switch:GetTall()) / 2)
+        end
+
+        menu:AddPanel(row)
+        return row
+    end
+
+    local optionsBtn = vgui.Create("DButton", panel)
+    optionsBtn:SetSize(30, 30)
+    optionsBtn:SetText("")
+    optionsBtn:SetCursor("hand")
+    optionsBtn:SetTooltip("Radio options")
+    optionsBtn:SetTooltipPanelOverride("BattleBeatsTooltip")
+    optionsBtn.Paint = function(self, w, h)
+        local hov = animHover(self, "Hov", self:IsHovered() or IsValid(radioMenu))
+        local col = LerpColor(hov, C.C100, color_white)
+        for i = -1, 1 do
+            draw.RoundedBox(2, w / 2 - 2, h / 2 - 2 + i * 7, 4, 4, col)
+        end
+    end
+    optionsBtn.DoClick = function(self)
+        surface.PlaySound(btbClickSnd)
+        if IsValid(radioMenu) then radioMenu:Remove() end
+
+        local menu = DermaMenu()
+        radioMenu = menu
+        menu.Paint = function(self, w, h)
+            draw.RoundedBox(10, 0, 0, w, h, C.Yellow)
+            draw.RoundedBox(9, 1, 1, w - 2, h - 2, C.C50)
+        end
+
+        addSwitchRow(menu, "Skip ads", "Skips YouTube ads automatically. Turn it off if it causes problems", "battlebeats_radio_skip_ads")
+        addSwitchRow(menu, "Force skip", "Skips ads right away. When off, it waits about 7 seconds first", "battlebeats_radio_force_skip_ads", function()
+            return not radioBool("battlebeats_radio_skip_ads")
+        end)
+
+        local x, y = self:LocalToScreen(0, self:GetTall() + 2)
+        menu:Open(x, y, false, self)
+        menu:InvalidateLayout(true)
+        menu:SetPos(x + self:GetWide() - menu:GetWide(), y)
+    end
+
+    local prog = vgui.Create("DPanel", panel)
+    prog:SetCursor("hand")
+
+    local function seek(x)
+        local radio = btb.getRadio()
+        if not radio or not radio:canSeek() then return end
+        local len = radio:GetLength()
+        if len <= 0 then return end
+        radio:SetTime(math.Clamp(x / prog:GetWide(), 0, 1) * len)
+    end
+
+    prog.Paint = function(self, w, h)
+        local radio = btb.getRadio()
+        local hov = animHover(self, "Hov", self:IsHovered() and radio ~= nil and radio:canSeek() or false)
+        local bh = 6 + hov * 2
+        local by = 27 - bh / 2
+
+        if radio and radio:isBusy() then
+            btb.drawIndeterminateBar(0, by, w, bh, C.Yellow, C.Track)
+            return
+        end
+
+        draw.RoundedBox(4, 0, by, w, bh, C.Track)
+
+        local len = radio and radio:GetLength() or 0
+        local p = radio and radio:getProgress() or 0
+        if p > 0 then
+            draw.RoundedBox(4, 0, by, math.max(w * p, bh), bh, LerpColor(hov * 0.3, C.Yellow, color_white))
+        end
+
+        local dr = 5 + hov * 2
+        draw.RoundedBox(dr, math.Clamp(w * p - dr, 0, w - dr * 2), 27 - dr, dr * 2, dr * 2, color_white)
+
+        if len > 0 and self:IsHovered() then
+            local mx = (self:CursorPos())
+            draw.SimpleText(btb.FormatTime(math.Clamp(mx / w, 0, 1) * len), "DermaDefaultBold", math.Clamp(mx, 20, w - 20), 8, color_white, TC, TC)
+        end
+    end
+    prog.OnMousePressed = function(self, code)
+        if code ~= MOUSE_LEFT then return end
+        self:MouseCapture(true)
+        seek((self:CursorPos()))
+    end
+    prog.OnMouseReleased = function(self)
+        self:MouseCapture(false)
+    end
+
+    panel.PerformLayout = function(self, w, h)
+        local cx = w / 2
+        stopBtn:SetPos(cx - 130, 58)
+        backBtn:SetPos(cx - 95, 48)
+        playPause:SetPos(cx - 28, playPause:GetText() == "▶" and 55 or 50)
+        forwardBtn:SetPos(cx + 15, 48)
+        loopBtn:SetPos(cx + 85, 60)
+        optionsBtn:SetPos(w - 40, 8)
+        prog:SetPos(90, 104)
+        prog:SetSize(w - 180, 36)
+    end
+
+    panel.Think = function(self)
+        local radio = btb.getRadio()
+        local playing = radio ~= nil and not radio:isPaused()
+
+        local icon = playing and "⏸" or "▶"
+        if playPause:GetText() ~= icon then playPause:SetText(icon) end
+
+        local y = playing and 50 or 55
+        local x, curY = playPause:GetPos()
+        if curY ~= y then playPause:SetPos(x, y) end
+
+        loopBtn:SetTextColor(btb.isRadioLoop() and color_white or C.C100)
+    end
+
+    panel.Paint = function(self, w, h)
+        local radio = btb.getRadio()
+        draw.RoundedBox(10, 0, 0, w, h, C.Yellow)
+        draw.RoundedBox(9, 1, 1, w - 2, h - 2, C.C40)
+
+        local title = "Nothing playing"
+        if radio then
+            title = radio:getTitle() ~= "" and radio:getTitle() or "YouTube"
+        end
+        draw.SimpleText(fitText(title, "BattleBeats_Player_Font", w - 120), "BattleBeats_Player_Font", w / 2, 40, color_white, TC, TC)
+
+        draw.SimpleText(btb.FormatTime(radio and radio:GetTime() or 0), "DermaDefaultBold", 50, 130, color_white, TL, TC)
+        draw.SimpleText(btb.FormatTime(radio and radio:GetLength() or 0), "DermaDefaultBold", w - 50, 130, color_white, TR, TC)
+
+        local statusText = radio and radio:getStatusText()
+        if statusText then
+            draw.SimpleText(statusText, "DermaDefaultBold", (w / 2) - 5, 110, C.C200, TC, TC)
+        end
+
+        draw.SimpleText(fitText("By using Radio, you agree to YouTube's Terms of Service. Videos are streamed directly from YouTube. BattleBeats does not host or store any video content", "DermaDefault", w - 60), "DermaDefault", w / 2, h - 20, C.Dim, TC, TC)
+    end
+
+    --MARK:History
+    local header = ui.scrollPanel:Add("DPanel")
+    header:Dock(TOP)
+    header:SetTall(30)
+    header:DockMargin(20, 5, 20, 0)
+
+    local clearBtn = vgui.Create("DButton", header)
+    clearBtn:SetText("")
+    clearBtn:SetCursor("hand")
+    clearBtn.Paint = function(self, w, h)
+        local hov = animHover(self, "Hov", self:IsHovered())
+        draw.SimpleText("Clear", "DermaDefaultBold", w, h / 2, LerpColor(hov, C.C100, color_white), TR, TC)
+    end
+    clearBtn.DoClick = function()
+        surface.PlaySound(btbClickSnd)
+        btb.clearRadioHistory()
+    end
+
+    header.PerformLayout = function(self, w, h)
+        clearBtn:SetSize(60, h)
+        clearBtn:SetPos(w - 60, 0)
+    end
+
+    header.Paint = function(self, w, h)
+        surface.SetFont("BattleBeats_Font")
+        local textW = surface.GetTextSize("History")
+        draw.SimpleText("History", "BattleBeats_Font", 0, h / 2, P.Divider, TL, TC)
+        local lineStart = textW + 10
+        local lineEnd = w - 70
+        if lineEnd > lineStart then
+            draw.RoundedBox(2, lineStart, h / 2 - 1, lineEnd - lineStart, 3, P.Divider)
+        end
+    end
+
+    local historyWrap = ui.scrollPanel:Add("DPanel")
+    historyWrap:Dock(TOP)
+    historyWrap:SetTall(246)
+    historyWrap:DockMargin(20, 5, 20, 0)
+    historyWrap.Paint = nil
+
+    local historyScroll = makeScroll(historyWrap)
+    historyScroll:Dock(FILL)
+
+    local function rebuildHistory()
+        historyScroll:Clear()
+
+        local history = btb.getRadioHistory()
+        if #history == 0 then
+            local label = historyScroll:Add("DLabel")
+            label:Dock(TOP)
+            label:SetTall(60)
+            label:SetText("No history yet")
+            label:SetFont("BattleBeats_Font")
+            label:SetTextColor(C.C100)
+            label:SetContentAlignment(5)
+            return
+        end
+
+        for _, entry in ipairs(history) do
+            local row = historyScroll:Add("DPanel")
+            row:Dock(TOP)
+            row:SetTall(46)
+            row:DockMargin(0, 0, 8, 4)
+            row:SetCursor("hand")
+
+            local removeBtn = vgui.Create("DButton", row)
+            removeBtn:SetText("")
+            removeBtn:SetCursor("hand")
+            removeBtn:SetTooltip("Remove from history")
+            removeBtn:SetTooltipPanelOverride("BattleBeatsTooltip")
+            removeBtn.Paint = function(self, w, h)
+                local hov = animHover(self, "Hov", self:IsHovered())
+                draw.SimpleText("✕", "DermaDefaultBold", w / 2, h / 2, LerpColor(hov, C.C100, color_white), TC, TC)
+            end
+            removeBtn.DoClick = function()
+                surface.PlaySound(btbClickSnd)
+                btb.removeRadioHistory(entry.id)
+            end
+
+            row.PerformLayout = function(self, w, h)
+                removeBtn:SetSize(30, 30)
+                removeBtn:SetPos(w - 38, (h - 30) / 2)
+            end
+
+            row.Paint = function(self, w, h)
+                local radio = btb.getRadio()
+                local current = radio ~= nil and radio:getVideoId() == entry.id
+                local hov = animHover(self, "Hov", self:IsHovered() or self:IsChildHovered())
+
+                draw.RoundedBox(6, 0, 0, w, h, LerpColor(hov, P.Idle, P.Hover))
+                if current then btb.drawRoundedOutline(6, 0, 0, w, h, 1, C.Yellow) end
+
+                local title = (entry.title and entry.title ~= "") and entry.title or ("youtu.be/" .. entry.id)
+                draw.SimpleText(fitText(title, "DermaDefaultBold", w - 130), "DermaDefaultBold", 14, 15, color_white, TL, TC)
+
+                local info = formatAgo(entry.time)
+                if current then info = info .. "   -   Now playing" end
+                draw.SimpleText(info, "DermaDefault", 14, 32, current and C.Yellow or C.C200, TL, TC)
+            end
+
+            row.OnMousePressed = function(self, code)
+                if code ~= MOUSE_LEFT then return end
+                surface.PlaySound(btbClickSnd)
+                btb.playRadio(entry.id)
+            end
+        end
+    end
+
+    historyScroll.Think = function(self)
+        if self.historyVersion ~= btb.radioHistoryVersion then
+            self.historyVersion = btb.radioHistoryVersion
+            rebuildHistory()
+        end
+    end
+end
+
 --MARK:Main frame
 local function openBTBmenu()
     if IsValid(frame) then return end
@@ -1511,6 +1900,7 @@ local function openBTBmenu()
 
     --MARK:Preview next / previous
     function btb.SwitchPreviewTrack(direction)
+        if IsValid(btb.currentPreviewStation) and btb.currentPreviewStation.isYoutube then return end -- radio has no track list
         if not btb.currentPreviewTrack or not btb.musicPacks then return end
         local list = ui.previewList or ui.currentFilteredTracks
         if not list or #list == 0 then return end
@@ -1639,6 +2029,13 @@ local function openBTBmenu()
         ui.scrollPanel:Clear()
 
         buildTabs(ui, function() showPackList() end)
+
+        if ui.currentFilter == "radio" then
+            buildRadioTab(ui)
+            syncVerifyButton(ui)
+            applyView()
+            return
+        end
 
         if ui.currentFilter == "soundscripts" then
             buildSoundscriptList(ui)
@@ -1823,7 +2220,8 @@ local function openBTBmenu()
         timer.Remove("BattleBeats_NextPreviewTrack")
 
         local st = btb.currentPreviewStation
-        if IsValid(st) and st:GetState() == GMOD_CHANNEL_PLAYING then
+        local radioActive = IsValid(st) and st.isYoutube
+        if IsValid(st) and not radioActive and st:GetState() == GMOD_CHANNEL_PLAYING then
             if not persistentNotification:GetBool() then btb.HideNotification() end
             btb.PlayNextTrack(btb.currentPreviewTrack, st:GetTime(), 0)
             timer.Simple(0.05, function()
@@ -1833,7 +2231,7 @@ local function openBTBmenu()
             surface.PlaySound("btb_ui_exit.mp3")
         end
 
-        if ui.changesMade then
+        if ui.changesMade and not radioActive then
             if btb.currentPreviewTrack == nil or (IsValid(st) and st:GetState() ~= GMOD_CHANNEL_PLAYING) then
                 local nextTrack = btb.GetRandomTrack(btb.currentPacks, btb.isInCombat)
                 if nextTrack then btb.PlayNextTrack(nextTrack) end

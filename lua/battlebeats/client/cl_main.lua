@@ -47,7 +47,7 @@ btb.disableSwitch = btb.disableSwitch or false -- btb.isInCombat will still upda
 btb.disableNextTrackTimer = btb.disableNextTrackTimer or false
 btb.disableCheckingTimer = btb.disableCheckingTimer or false
 
-btb.currentVersion = "3.0.0"
+btb.currentVersion = "3.0.2"
 CreateClientConVar("battlebeats_seen_version", "", true, false)
 
 CreateClientConVar("battlebeats_detection_mode", "1", true, true, "", 0, 1)
@@ -472,6 +472,10 @@ end
 
 local isPreviewing = false
 local playToken = 0
+
+function btb.cancelPendingPreview()
+    playToken = playToken + 1
+end
 function btb.PlayNextTrackPreview(track, time, isLooped, errCallback)
     removeSoundTimers()
     local inst = false

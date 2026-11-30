@@ -154,9 +154,18 @@ local function loadSource(name, src, wsid, dbg, root, base, pack)
 
     if #a == 0 and #c == 0 then return end
 
-    btb.print(3, "Loading", "Loaded pack:", name)
-    assert(not btb.musicPacks[name], "duplicate BattleBeats pack name: " .. name)
+    local existingPack = btb.musicPacks[name]
+    if existingPack then
+        if wsid and existingPack.wsid == wsid then return end
+        if wsid then
+            name = name .. " [" .. wsid .. "]"
+        else
+            btb.print(2, "Loading", "Duplicate local pack name skipped:", name)
+            return
+        end
+    end
 
+    btb.print(3, "Loading", "Loaded pack:", name)
     btb.musicPacks[name] = {
         ambient = a,
         combat = c,
@@ -453,9 +462,9 @@ local function loadPatchNotes()
             Color(255, 255, 255), "! Check out the new features:"
         )
         chat.AddText(
-            Color(150, 255, 150), "- Remastered playlist editor, with multi-select, undo / redo and keyboard shortcuts\n",
-            Color(150, 255, 150),"- Remastered track selector, with a faster list, combinable filters and bulk actions\n",
-            Color(150, 255, 150),"- Remastered main UI, with a new volume control and pack verification shown in the UI"
+            Color(150, 255, 150), "- Added a radio with support for YouTube links"
+            --Color(150, 255, 150),"- Remastered track selector, with a faster list, combinable filters and bulk actions\n",
+            --Color(150, 255, 150),"- Remastered main UI, with a new volume control and pack verification shown in the UI"
         )
         chat.AddText(
             Color(255, 255, 255), "See workshop page for detailed changelog!"

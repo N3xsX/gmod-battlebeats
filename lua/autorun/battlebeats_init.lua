@@ -36,6 +36,7 @@ if SERVER then
     AddCSLuaFile("battlebeats/client/ui/cl_fonts.lua")
 
     AddCSLuaFile("battlebeats/client/cl_main.lua")
+    AddCSLuaFile("battlebeats/client/cl_radio.lua")
     AddCSLuaFile("battlebeats/client/bass.lua")
     AddCSLuaFile("battlebeats/client/nodegraph/cl_runtime.lua")
 
@@ -86,6 +87,7 @@ if CLIENT then
     include("battlebeats/client/ui/cl_fonts.lua")
 
     include("battlebeats/client/cl_main.lua")
+    include("battlebeats/client/cl_radio.lua")
     include("battlebeats/client/bass.lua")
     include("battlebeats/client/nodegraph/cl_runtime.lua")
 

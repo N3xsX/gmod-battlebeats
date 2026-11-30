@@ -64,12 +64,54 @@ local gradient = surface.GetTextureID("gui/gradient_up")
 local animDur = 0.25
 local trackNotification = nil
 
+local statusTexts = {
+    loading = "Loading...",
+    ad = "Ad playing...",
+    buffering = "Buffering..."
+}
+
+function btb.drawIndeterminateBar(x, y, w, h, color, bgColor)
+    draw.RoundedBox(4, x, y, w, h, bgColor or c100100100)
+    local segmentW = w * 0.3
+    local pos = (CurTime() * 0.8 % 1) * (w + segmentW) - segmentW
+    local from = math.max(pos, 0)
+    local to = math.min(pos + segmentW, w)
+    if to > from then
+        draw.RoundedBox(2, x + from, y, to - from, h, color)
+    end
+end
+
+local function getRadioStation()
+    local station = btb.currentPreviewStation
+    if IsValid(station) and station.isYoutube then return station end
+end
+
+local function setNotificationText(panel, text)
+    surface.SetFont("BattleBeats_Notification_Font")
+    panel.displayName = text
+    panel.textWidth = surface.GetTextSize(text)
+    panel.isScrolling = panel.textWidth > 280 -- scroll if text too long
+    panel.textX = 10
+end
+
+local function scheduleNotificationHide(panel)
+    if panel.hideScheduled then return end
+    panel.hideScheduled = true
+
+    if GetConVar("battlebeats_persistent_notification"):GetBool() then return end
+
+    timer.Simple(panel.isScrolling and 12 or 6, function()
+        if IsValid(panel) and panel == trackNotification then btb.HideNotification() end
+    end)
+end
+
 function btb.HideNotification()
     local override = hook.Run("BattleBeats_PreHideNotification")
     if override == true then return end
     if not IsValid(trackNotification) then return end
 
     local panel = trackNotification
+    panel.isHiding = true
     local finalW, finalH = panel:GetWide(), panel:GetTall()
     local finalX, finalY = panel:GetPos()
 
@@ -193,10 +235,19 @@ function btb.ShowTrackNotification(trackName, inCombat, isPreviewedTrack)
     if not trackName then return end
     local override = hook.Run("BattleBeats_PreShowNotification", trackName, inCombat, isPreviewedTrack)
     if override == true then return end
-    local packName = getPackName(trackName)
-    local aliasName = btb.getTrackData(trackName).alias
-    trackName = btb.FormatTrackName(trackName)
-    local displayName = aliasName or trackName
+
+    local radio = isPreviewedTrack and getRadioStation() or nil
+    local packName, displayName
+
+    if radio then
+        packName = "YouTube"
+        displayName = radio:getTitle() ~= "" and radio:getTitle() or "YouTube"
+    else
+        packName = getPackName(trackName)
+        local aliasName = btb.getTrackData(trackName).alias
+        trackName = btb.FormatTrackName(trackName)
+        displayName = aliasName or trackName
+    end
 
     if istable(override) then
         if isstring(override.trackName) then
@@ -212,7 +263,7 @@ function btb.ShowTrackNotification(trackName, inCombat, isPreviewedTrack)
         end
     end
 
-    if string.match(displayName:lower(), "^[ca]%d+$") and skipNombat:GetBool() then -- if the name of the track is letter A or C then skip it
+    if not radio and string.match(displayName:lower(), "^[ca]%d+$") and skipNombat:GetBool() then -- if the name of the track is letter A or C then skip it
         if IsValid(trackNotification) then btb.HideNotification() end
         return
     end
@@ -229,16 +280,20 @@ function btb.ShowTrackNotification(trackName, inCombat, isPreviewedTrack)
     trackNotification = panel
     panel:SetAlpha(0)
 
+    panel.packName = packName
+    panel.hideScheduled = not radio
+    setNotificationText(panel, displayName)
+
+    if radio and radio:isBusy() then
+        panel.status = radio:getStatus()
+        panel.statusText = radio:getStatusText()
+    end
+
     timer.Simple(0.1, function() -- delay to prevent animation breaking when called during Initialization
         expandPanel(panel, finalX, finalY, finalWidth, finalHeight)
     end)
 
-    surface.SetFont("BattleBeats_Notification_Font")
-
-    local textX = 10
     local radius = 16
-    local textWidth = surface.GetTextSize(displayName)
-    local isScrolling = textWidth > 280 -- scroll if text too long
     local textColor = inCombat and Color(255, 165, 0) or Color(0, 255, 0) -- green = ambient, orange = in combat, gold = preview
     textColor = isPreviewedTrack and Color(255, 215, 0) or textColor
     local lastAmplitudes = {}
@@ -256,7 +311,9 @@ function btb.ShowTrackNotification(trackName, inCombat, isPreviewedTrack)
         draw.RoundedBoxEx(radius, 0, 0, w, radius, c000200, true, true, false, false)
         surface.SetDrawColor(c000200)
         surface.DrawRect(0, radius, w, h - radius)
-        draw.SimpleText("#btb.notification.now_playing", "BattleBeats_Notification_Font_Misc", progressBarX + progressBarWidth / 2, 10, color_white, TEXT_ALIGN_CENTER)
+        local statusLabel = self.status and (self.statusText or statusTexts[self.status])
+        local headerText = statusLabel or "#btb.notification.now_playing"
+        draw.SimpleText(headerText, "BattleBeats_Notification_Font_Misc", progressBarX + progressBarWidth / 2, 10, color_white, TEXT_ALIGN_CENTER)
         surface.SetTexture(gradient)
         surface.DrawTexturedRect(0, 0, w, h)
 
@@ -267,7 +324,6 @@ function btb.ShowTrackNotification(trackName, inCombat, isPreviewedTrack)
                 local vol = math.min(station:GetVolume(), 2)
                 surface.SetDrawColor(textColor.r, textColor.g, textColor.b, 100)
                 for i = 1, bars do
-                    -- pick FFT index (linear for first half, exponential for second)
                     local idx
                     if i <= bars / 2 then
                         idx = i
@@ -304,41 +360,78 @@ function btb.ShowTrackNotification(trackName, inCombat, isPreviewedTrack)
             end
         end
 
-        if isScrolling then
-            textX = textX - (50 * FrameTime())
-            if textX < -textWidth - 50 then
-                textX = textX + textWidth + 40
+        if self.isScrolling then
+            self.textX = self.textX - (50 * FrameTime())
+            if self.textX < -self.textWidth - 50 then
+                self.textX = self.textX + self.textWidth + 40
             end
-            draw.SimpleText(displayName, "BattleBeats_Notification_Font", textX + 30, 25, textColor, TEXT_ALIGN_LEFT)
-            draw.SimpleText(displayName, "BattleBeats_Notification_Font", textX + textWidth + 70, 25, textColor, TEXT_ALIGN_LEFT)
+            draw.SimpleText(self.displayName, "BattleBeats_Notification_Font", self.textX + 30, 25, textColor, TEXT_ALIGN_LEFT)
+            draw.SimpleText(self.displayName, "BattleBeats_Notification_Font", self.textX + self.textWidth + 70, 25, textColor, TEXT_ALIGN_LEFT)
         else
-            draw.SimpleText(displayName, "BattleBeats_Notification_Font", 150, 25, textColor, TEXT_ALIGN_CENTER)
+            draw.SimpleText(self.displayName, "BattleBeats_Notification_Font", 150, 25, textColor, TEXT_ALIGN_CENTER)
         end
 
-        if showBar:GetBool() then
+        if statusLabel and showBar:GetBool() then
+            btb.drawIndeterminateBar(progressBarX, progressBarY, progressBarWidth, progressBarHeight, textColor)
+        elseif showBar:GetBool() then
             local currentTime = IsValid(station) and station:GetTime() or 0
             local trackDuration = IsValid(station) and station:GetLength() or 0
             local progress = trackDuration > 0 and math.Clamp(currentTime / trackDuration, 0, 1) or 0
 
             local elapsedTime = CurTime() - self.startTime
             if mfloor(elapsedTime % 30) < 4 and showNotificationPackName:GetBool() then -- text visible for 4 seconds every 30 seconds
-                draw.SimpleText(packName, "CenterPrintText", progressBarX + progressBarWidth / 2, progressBarY - 6, color_white, TEXT_ALIGN_CENTER)
+                draw.SimpleText(self.packName, "CenterPrintText", progressBarX + progressBarWidth / 2, progressBarY - 6, color_white, TEXT_ALIGN_CENTER)
             else
                 draw.RoundedBox(4, progressBarX, progressBarY, progressBarWidth, progressBarHeight, c100100100)
                 draw.RoundedBox(4, progressBarX, progressBarY, progressBarWidth * progress, progressBarHeight, textColor)
-                draw.SimpleText(btb.FormatTime(currentTime), "CenterPrintText", progressBarX - 30, progressBarY - 6, color_white, TEXT_ALIGN_LEFT)
+                draw.SimpleText(btb.FormatTime(currentTime), "CenterPrintText", progressBarX - 5, progressBarY - 6, color_white, TEXT_ALIGN_RIGHT)
                 draw.SimpleText(btb.FormatTime(trackDuration), "CenterPrintText", progressBarX + progressBarWidth + 5, progressBarY - 6, color_white, TEXT_ALIGN_LEFT)
             end
         elseif showNotificationPackName:GetBool() then
-            draw.SimpleText(packName, "CenterPrintText", progressBarX + progressBarWidth / 2, progressBarY - 6, color_white, TEXT_ALIGN_CENTER)
+            draw.SimpleText(self.packName, "CenterPrintText", progressBarX + progressBarWidth / 2, progressBarY - 6, color_white, TEXT_ALIGN_CENTER)
         end
     end
 
-    if not GetConVar("battlebeats_persistent_notification"):GetBool() then
-        timer.Simple(isScrolling and 12 or 6, function()
+    if radio then
+        if not panel.status then scheduleNotificationHide(panel) end
+    elseif not GetConVar("battlebeats_persistent_notification"):GetBool() then
+        timer.Simple(panel.isScrolling and 12 or 6, function()
             if IsValid(panel) then btb.HideNotification() end
         end)
     end
+end
+
+function btb.updateNotification(data)
+    if not istable(data) then return false end
+
+    if not IsValid(trackNotification) or trackNotification.isHiding then
+        local radio = getRadioStation()
+        local previewCvar = GetConVar("battlebeats_show_preview_notification")
+        local allowed = not previewCvar or previewCvar:GetBool()
+        if not data.status or not radio or radio.dead or not allowed then return false end
+
+        btb.ShowTrackNotification(radio:GetFileName(), false, true)
+        return IsValid(trackNotification)
+    end
+
+    local panel = trackNotification
+
+    if isstring(data.trackName) and data.trackName ~= panel.displayName then
+        setNotificationText(panel, data.trackName)
+    end
+
+    if isstring(data.packName) then
+        panel.packName = data.packName
+    end
+
+    if data.status ~= nil then
+        panel.status = data.status or nil
+        panel.statusText = data.status and data.statusText or nil
+    end
+
+    if not panel.status then scheduleNotificationHide(panel) end
+
+    return true
 end
 
 local function addNotificationPreview() -- shows outline box when adjusting notif X/Y
