@@ -452,27 +452,92 @@ local function findConflicts()
     end
 end
 
-local versionConVar = GetConVar("battlebeats_seen_version")
-local function loadPatchNotes()
-    if not versionConVar or versionConVar:GetString() ~= btb.currentVersion then
-        chat.AddText(
-            Color(255, 255, 0), "[BattleBeats] ",
-            Color(255, 255, 255), "Welcome to version ",
-            Color(100, 255, 100), btb.currentVersion,
-            Color(255, 255, 255), "! Check out the new features:"
-        )
-        chat.AddText(
-            Color(150, 255, 150), "- Added a radio with support for YouTube links"
-            --Color(150, 255, 150),"- Remastered track selector, with a faster list, combinable filters and bulk actions\n",
-            --Color(150, 255, 150),"- Remastered main UI, with a new volume control and pack verification shown in the UI"
-        )
-        chat.AddText(
-            Color(255, 255, 255), "See workshop page for detailed changelog!"
-        )
+--MARK:Changelog
 
-        RunConsoleCommand("battlebeats_seen_version", btb.currentVersion)
+btb.changelog = btb.changelog or {}
+
+local changelog = btb.changelog
+changelog.url = "https://raw.githubusercontent.com/N3xsX/gmod-battlebeats/main/changelog.json"
+changelog.pageUrl = "https://github.com/N3xsX/gmod-battlebeats/tree/main"
+
+local seenVersionCvar = CreateClientConVar("battlebeats_seen_version", "", true, false)
+local notifiedVersionCvar = CreateClientConVar("battlebeats_notified_version", "", true, false)
+
+local sectionOrder = {"added", "changed", "fixed", "removed"}
+local cache = nil
+local pendingCallbacks = nil
+
+local function normalizeData(raw)
+    if not istable(raw) then return nil end
+    local result = {}
+    for _, entry in ipairs(raw) do
+        if isstring(entry.version) and istable(entry.sections) then
+            result[#result + 1] = {
+                version = entry.version,
+                date = isstring(entry.date) and entry.date or "",
+                sections = entry.sections
+            }
+        end
     end
+    return result
 end
+
+function changelog.fetch(callback, force)
+    if force then cache = nil end
+
+    if cache then
+        callback(cache)
+        return
+    end
+
+    if pendingCallbacks then
+        pendingCallbacks[#pendingCallbacks + 1] = callback
+        return
+    end
+    pendingCallbacks = { callback }
+
+    local function finish(data)
+        local callbacks = pendingCallbacks
+        pendingCallbacks = nil
+        cache = data
+        for _, cb in ipairs(callbacks) do cb(data) end
+    end
+
+    http.Fetch(changelog.url,
+        function(body, size, headers, code)
+            if code ~= 200 then
+                finish(nil)
+                return
+            end
+            finish(normalizeData(util.JSONToTable(body)))
+        end,
+        function(err)
+            btb.print(2, "Loading", "Failed to fetch changelog:", tostring(err))
+            finish(nil)
+        end
+    )
+end
+
+function changelog.getSections(entry)
+    local result = {}
+    for _, key in ipairs(sectionOrder) do
+        local notes = entry.sections[key]
+        if istable(notes) and #notes > 0 then
+            result[#result + 1] = { key = key, notes = notes }
+        end
+    end
+    return result
+end
+
+function changelog.hasUnseen()
+    return seenVersionCvar:GetString() ~= btb.currentVersion
+end
+
+function changelog.markSeen()
+    RunConsoleCommand("battlebeats_seen_version", btb.currentVersion)
+end
+
+--MARK: Init
 
 SXNOTE = SXNOTE or {}
 local old = SXNOTE.RegisterLyrics
@@ -511,7 +576,18 @@ hook.Add("InitPostEntity", "BattleBeats_StartMusic", function()
     --
     loadSavedPacks()
     btb.ValidatePacks()
-    loadPatchNotes()
+
+
+    timer.Simple(5, function()
+        if notifiedVersionCvar:GetString() == btb.currentVersion then return end
+        chat.AddText(
+            Color(255, 255, 0), "[BattleBeats] ",
+            Color(255, 255, 255), "Updated to ",
+            Color(100, 255, 100), btb.currentVersion,
+            Color(255, 255, 255), "! Click the changelog button in the BattleBeats menu to see what's new"
+        )
+        RunConsoleCommand("battlebeats_notified_version", btb.currentVersion)
+    end)
 end)
 
 concommand.Add("battlebeats_reload_packs", function()

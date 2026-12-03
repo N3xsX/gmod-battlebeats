@@ -5,7 +5,6 @@ btb.subtitles = btb.subtitles or {}
 local enableSubtitles = GetConVar("battlebeats_subtitles_enabled")
 local subtitlesMode = CreateClientConVar("battlebeats_subtitles_mode", 0, true, false)
 local staticSubtitles = CreateClientConVar("battlebeats_subtitles_static", 0, true, false)
-local subtitlesYpos = CreateClientConVar("battlebeats_subtitles_y", tostring(ScrH() - 200), true, false, "", 0, ScrH())
 local subtitlesLang = CreateClientConVar("battlebeats_subtitles_lang", "auto", true, false)
 local subtitlesLang2 = CreateClientConVar("battlebeats_subtitles_lang2", "original", true, false)
 --local surfaceMode = CreateClientConVar("battlebeats_subtitles_surface", 1, true, false) -- ill may add it later
@@ -628,7 +627,37 @@ cvars.AddChangeCallback("battlebeats_subtitles_lang2", rebuildSub)
 
 -- MARK: 2D
 
-local centerY = subtitlesYpos:GetInt()
+local subtitlesId = "subtitles"
+local subtitlesDefaultX, subtitlesDefaultY = 0.5, 0.86
+local legacyChecked = false
+local editingPosition = false
+
+local function getBoxSize()
+    return math.floor(ScrW() * 0.6), math.floor(ScrH() * 0.14)
+end
+
+local function migrateLegacyPosition()
+    if legacyChecked then return end
+    legacyChecked = true
+    if btb.hasHudPos(subtitlesId) then return end
+    local legacyY = CreateClientConVar("battlebeats_subtitles_y", "-1", true, false)
+    local py = legacyY:GetInt()
+    if py >= 0 then
+        local boxW, boxH = getBoxSize()
+        local _, fy = btb.pixelsToHudPos(0, py - boxH / 2, boxW, boxH)
+        btb.setHudPos(subtitlesId, subtitlesDefaultX, fy)
+    end
+    legacyY:SetString("-1")
+end
+
+local function getCenter()
+    migrateLegacyPosition()
+    local boxW, boxH = getBoxSize()
+    local fx, fy = btb.getHudPos(subtitlesId, subtitlesDefaultX, subtitlesDefaultY)
+    local x, y = btb.hudPosToPixels(fx, fy, boxW, boxH)
+    return x + boxW / 2, y + boxH / 2
+end
+
 local function isEnabled()
     enableSubtitles = enableSubtitles or GetConVar("battlebeats_subtitles_enabled")
     return enableSubtitles and enableSubtitles:GetBool()
@@ -636,7 +665,7 @@ end
 
 local function drawHUD()
     local s = session
-    if not s or subtitlesMode:GetInt() == 1 or not isEnabled() then return end
+    if not s or editingPosition or subtitlesMode:GetInt() == 1 or not isEnabled() then return end
 
     local cues, t = s.cues, s.t
     local k = lastStarted(cues, t)
@@ -650,10 +679,10 @@ local function drawHUD()
     if k >= 1 then p = easeInOut(clamp((t - cues[k].start) / (cues[k].dur or trans), 0, 1)) end
 
     local focusH = hPrev + (hCur - hPrev) * p
+    local cx, centerY = getCenter()
     local cy = clamp(centerY, 16 + focusH / 2, ScrH() - 16 - focusH / 2)
     local base = cy + dPrev * (1 - p)
 
-    local cx = ScrW() / 2
     drawCue(cues, k - 1, cx, base - dPrev, t, s.master)
     drawCue(cues, k, cx, base, t, s.master)
     drawCue(cues, k + 1, cx, base + dNext, t, s.master)
@@ -753,20 +782,27 @@ hook.Add("Think", "BattleBeats_Subtitles", think)
 hook.Add("HUDPaint", "BattleBeats_Subtitles", drawHUD)
 hook.Add("PostDrawTranslucentRenderables", "BattleBeats_Subtitles", drawWorld)
 
-local pe, py = 0, 0
-local function drawYPreview()
-    if CurTime() >= pe then
-        centerY = py
-        hook.Remove("HUDPaint", "BattleBeats_NotificationPreview")
-        return
-    end
-    surface.SetDrawColor(255, 255, 255, 100)
-    surface.DrawOutlinedRect(ScrW() / 2 - 300, py - 75, 600, 150)
-    draw.SimpleText("#btb.options.sub.sub_height_noti_text", "DermaDefault", ScrW() / 2, py, Color(255, 255, 255), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+local function editPos()
+    migrateLegacyPosition()
+    local boxW, boxH = getBoxSize()
+    local mockCue = {text = language.GetPhrase("btb.options.sub.pos_edit_test")}
+    btb.openPositionEditor(subtitlesId, boxW, boxH, function(x, y, w, h)
+        local lay = getLayout(mockCue)
+        drawLines(lay, x + w / 2, y + h / 2 - lay.h / 2, 255)
+    end, {
+        defaultX = subtitlesDefaultX,
+        defaultY = subtitlesDefaultY,
+        onOpen = function()
+            editingPosition = true
+            if IsValid(btb.frame) then btb.frame:SetVisible(false) end
+        end,
+        onClose = function(saved)
+            editingPosition = false
+            if IsValid(btb.frame) then btb.frame:SetVisible(false) end
+        end
+    })
 end
 
-cvars.AddChangeCallback("battlebeats_subtitles_y", function(_, _, newValue)
-    py = tonumber(newValue) or centerY
-    pe = CurTime() + 5
-    hook.Add("HUDPaint", "BattleBeats_NotificationPreview", drawYPreview)
+concommand.Add("battlebeats_edit_subtitles_pos", function()
+    editPos()
 end)

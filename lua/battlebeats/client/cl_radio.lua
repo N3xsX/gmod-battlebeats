@@ -2,13 +2,18 @@ local btb = BATTLEBEATS
 
 local skipAds = CreateClientConVar("battlebeats_radio_skip_ads", "1", true, false, "", 0, 1)
 local forceSkipAds = CreateClientConVar("battlebeats_radio_force_skip_ads", "1", true, false, "", 0, 1)
+local playlistAutoplay = CreateClientConVar("battlebeats_radio_autoplay", "1", true, false, "", 0, 1)
 
 local adSkipDelay = 7
 local loadTimeout = 30
 local loadTimeoutMax = 180
+local upNextLead = 10
+local failStreak = 0
 
 btb.radioLoop = btb.radioLoop or false
 btb.radioHistoryVersion = btb.radioHistoryVersion or 0
+btb.radioPlaylistVersion = btb.radioPlaylistVersion or 0
+btb.radioListTab = btb.radioListTab or "history"
 
 local busyStatuses = {loading = true, ad = true, buffering = true}
 
@@ -25,7 +30,7 @@ local jsBridge = [[
     window.btbAllowPause = false;
     window.btbAdStartT = 0;
     var lastTitle = '';
-    var adVolume = 0.01; // volume used while an ad is showing (1%)
+    var adVolume = 0.01;
 
     var origPush = history.pushState;
     history.pushState = function (state, title, url) {
@@ -87,8 +92,44 @@ local jsBridge = [[
         return 0;
     }
 
+    function parseDuration(text) {
+        var parts = String(text || '').split(':');
+        var seconds = 0;
+        for (var i = 0; i < parts.length; i++) seconds = seconds * 60 + (parseInt(parts[i], 10) || 0);
+        return seconds;
+    }
+
+    function textOf(node) {
+        if (!node) return '';
+        if (node.simpleText) return node.simpleText;
+        if (node.runs) return node.runs.map(function (r) { return r.text; }).join('');
+        return '';
+    }
+
+    function reportPlaylist() {
+        if (window.btbPlaylistSent || !window.btbPlaylistId) return;
+
+        var data = window.ytInitialData;
+        var watch = data && data.contents && data.contents.twoColumnWatchNextResults;
+        var playlist = watch && watch.playlist && watch.playlist.playlist;
+        if (!playlist || !playlist.contents) return;
+
+        window.btbPlaylistSent = true;
+
+        var count = 0;
+        console.log('BTB_PLH|' + String(playlist.title || '').replace(/[\r\n]+/g, ' '));
+        for (var i = 0; i < playlist.contents.length; i++) {
+            var item = playlist.contents[i].playlistPanelVideoRenderer;
+            if (!item || !item.videoId || item.unplayableText) continue;
+            count++;
+            console.log('BTB_PLI|' + item.videoId + '|' + parseDuration(textOf(item.lengthText)) + '|' + textOf(item.title).replace(/[\r\n]+/g, ' '));
+        }
+        console.log('BTB_PLE|' + count);
+    }
+
     setInterval(function () {
         reportPlayability();
+        reportPlaylist();
 
         var v = document.querySelector('video');
         if (!v) return;
@@ -169,7 +210,7 @@ end
 
 local function pushSettings(radio)
     radio:run("window.btbAdSkip = " .. (skipAds:GetBool() and "1" or "0") .. "; window.btbAdSeekDelay = " .. (forceSkipAds:GetBool() and "0" or tostring(adSkipDelay)) ..
-        "; window.btbLoop = " .. (btb.radioLoop and "1" or "0") .. "; window.btbVideoId = '" .. radio.videoId .. "';")
+        "; window.btbLoop = " .. (btb.radioLoop and "1" or "0") .. "; window.btbVideoId = '" .. radio.videoId .. "'; window.btbPlaylistId = '" .. (radio.playlistId or "") .. "';")
 end
 
 --MARK:History
@@ -191,7 +232,7 @@ function btb.getRadioHistory()
     return btb.radioHistory
 end
 
-local function addToHistory(videoId)
+local function addToHistory(videoId, playlistId)
     local history = btb.getRadioHistory()
     local title = ""
 
@@ -203,7 +244,7 @@ local function addToHistory(videoId)
         end
     end
 
-    table.insert(history, 1, { id = videoId, title = title, time = os.time() })
+    table.insert(history, 1, { id = videoId, title = title, time = os.time(), list = playlistId })
 
     while #history > 50 do
         table.remove(history)
@@ -243,12 +284,17 @@ end
 
 --MARK:Link parsing
 
-function btb.extractYoutubeId(input)
+local function cleanLinkInput(input)
     if not isstring(input) then return nil end
-
     input = string.Trim(input)
     input = string.gsub(input, "^[\"']+", "")
     input = string.gsub(input, "[\"']+$", "")
+    return input
+end
+
+function btb.extractYoutubeId(input)
+    input = cleanLinkInput(input)
+    if not input then return nil end
 
     if #input == 11 and not string.find(input, "[^%w_%-]") then return input end
 
@@ -256,6 +302,110 @@ function btb.extractYoutubeId(input)
     local id = string.match(input, "[?&]v=([%w_%-]+)") or string.match(input, "youtu%.be/([%w_%-]+)") or string.match(input, "/shorts/([%w_%-]+)") or string.match(input, "/embed/([%w_%-]+)") or string.match(input, "/live/([%w_%-]+)")
 
     if id and #id == 11 then return id end
+end
+
+function btb.extractYoutubePlaylistId(input)
+    input = cleanLinkInput(input)
+    if not input or not string.find(input, "youtu", 1, true) then return nil end
+    local id = string.match(input, "[?&]list=([%w_%-]+)")
+    if not id or #id < 12 then return nil end -- too short = special lists (WL, LL)
+    if string.find(id, "^RD") then return nil end -- mixes are endless and different for every video
+    return id
+end
+
+--MARK:Playlist
+
+local playlistFile = "battlebeats/radio_playlist.json"
+function btb.getRadioPlaylist()
+    if btb.radioPlaylist == nil then
+        local json = file.Read(playlistFile, "DATA")
+        local data = json and util.JSONToTable(json)
+        local valid = istable(data) and isstring(data.id) and istable(data.items)
+        btb.radioPlaylist = valid and data or false
+    end
+    return btb.radioPlaylist or nil
+end
+
+local function savePlaylist()
+    file.Write(playlistFile, util.TableToJSON(btb.radioPlaylist))
+    btb.radioPlaylistVersion = btb.radioPlaylistVersion + 1
+end
+
+function btb.clearRadioPlaylist()
+    btb.radioPlaylist = false
+    file.Delete(playlistFile)
+    btb.radioPlaylistVersion = btb.radioPlaylistVersion + 1
+end
+
+local function getPlaylistIndex(radio)
+    local playlist = btb.getRadioPlaylist()
+    if not playlist or not radio.playlistId or playlist.id ~= radio.playlistId then return nil end
+    local cached = radio.playlistIndex
+    if cached and playlist.items[cached] and playlist.items[cached].id == radio.videoId then return cached end
+    for i, item in ipairs(playlist.items) do
+        if item.id == radio.videoId then
+            radio.playlistIndex = i
+            return i
+        end
+    end
+end
+
+local function getNextPlaylistItem(radio)
+    if not radio.playlistId or btb.radioLoop or not playlistAutoplay:GetBool() then return nil end
+    local index = getPlaylistIndex(radio)
+    if not index then return nil end
+    local playlist = btb.getRadioPlaylist()
+    return playlist.items[index + 1], index + 1
+end
+
+local function hideUpNext(radio)
+    radio.upNextShown = false
+    if btb.hideUpNextNotification then btb.hideUpNextNotification() end
+end
+
+local function commitPlaylist(radio)
+    local buffer = radio.playlistBuffer
+    radio.playlistBuffer = nil
+    if not buffer or #buffer.items == 0 or not radio.playlistId then return end
+
+    local previous = btb.getRadioPlaylist()
+    local isNew = not previous or previous.id ~= radio.playlistId
+
+    btb.radioPlaylist = { id = radio.playlistId, title = buffer.title, items = buffer.items }
+    savePlaylist()
+
+    if isNew then btb.radioListTab = "playlist" end
+    hook.Run("BattleBeats_RadioPlaylist", radio, btb.radioPlaylist)
+end
+
+local function checkUpNext(radio)
+    if not radio.ready or radio.ended then return end
+
+    local remaining = radio.knownDuration - radio.time
+
+    if radio.upNextShown then
+        if remaining > upNextLead + 2 then hideUpNext(radio) end
+        return
+    end
+
+    if remaining > upNextLead or remaining <= 0.5 or radio.knownDuration <= upNextLead * 2 then return end
+    if not showsPreviewNotification() or not btb.showUpNextNotification then return end
+
+    local item = getNextPlaylistItem(radio)
+    if not item then return end
+
+    radio.upNextShown = true
+    local playlist = btb.getRadioPlaylist()
+    btb.showUpNextNotification(item.title ~= "" and item.title or "YouTube", playlist.title, upNextLead)
+    hook.Run("BattleBeats_RadioUpnext", radio, item)
+end
+
+local function playNextInPlaylist(radio)
+    local item, index = getNextPlaylistItem(radio)
+    if not item then return false end
+    local playlist = btb.getRadioPlaylist()
+    radio:Stop()
+    return btb.playRadio(item.id, { playlistId = playlist.id, playlistIndex = index, auto = true })
 end
 
 --MARK:Channel interface
@@ -310,6 +460,7 @@ function radioClass:Stop()
     if self.dead then return end
     self.dead = true
     timer.Remove(self.timerName)
+    if self.upNextShown then hideUpNext(self) end
     if IsValid(self.html) then self.html:Remove() end
     if self.status ~= "failed" and self.status ~= "ended" then self.status = "stopped" end
 end
@@ -345,6 +496,9 @@ end
 function radioClass:getStatus() return self.status end
 function radioClass:getTitle() return self.title end
 function radioClass:getVideoId() return self.videoId end
+function radioClass:getPlaylistId() return self.playlistId end
+function radioClass:getPlaylistIndex() return getPlaylistIndex(self) end
+function radioClass:isReady() return self.ready end
 function radioClass:getBufferedAhead() return self.bufferedAhead end
 function radioClass:getAdCount() return self.adCount end
 function radioClass:isPaused() return self.paused end
@@ -409,6 +563,11 @@ local function failRadio(radio, reason, detail)
 
     if reason ~= "timeout" then btb.removeRadioHistory(radio.videoId) end
 
+    if reason ~= "timeout" and radio.playlistId then
+        failStreak = failStreak + 1
+        if failStreak <= 3 and playNextInPlaylist(radio) then return end
+    end
+
     btb.HideNotification()
     btb.currentPreviewTrack = nil
     resumeMainMusic()
@@ -418,9 +577,11 @@ local function finishPlayback(radio)
     if radio.ended then return end
     radio.ended = true
     radio:setStatus("ended")
-    hook.Run("battlebeats_radio_ended", radio)
+    hook.Run("BattleBeats_RadioEnded", radio)
     timer.Simple(0, function()
-        if getRadio() == radio then btb.stopRadio(true) end
+        if getRadio() ~= radio then return end
+        if playNextInPlaylist(radio) then return end
+        btb.stopRadio(true)
     end)
 end
 
@@ -432,7 +593,27 @@ local function handleMessage(radio, msg)
         radio.title = string.sub(title, 1, 200)
         setHistoryTitle(radio.videoId, radio.title)
         syncNotification(radio)
-        hook.Run("battlebeats_radio_title", radio, radio.title)
+        hook.Run("BattleBeats_RadioTitle", radio, radio.title)
+        return
+    end
+
+    local playlistTitle = string.match(msg, "^BTB_PLH|(.*)$")
+    if playlistTitle then
+        radio.playlistBuffer = { title = string.sub(playlistTitle, 1, 150), items = {} }
+        return
+    end
+
+    local itemId, itemDuration, itemTitle = string.match(msg, "^BTB_PLI|([%w_%-]+)|(%d*)|(.*)$")
+    if itemId then
+        local buffer = radio.playlistBuffer
+        if buffer and #buffer.items < 500 then
+            buffer.items[#buffer.items + 1] = { id = itemId, duration = tonumber(itemDuration) or 0, title = string.sub(itemTitle, 1, 200) }
+        end
+        return
+    end
+
+    if string.find(msg, "^BTB_PLE|") then
+        commitPlaylist(radio)
         return
     end
 
@@ -480,8 +661,11 @@ local function handleMessage(radio, msg)
     if not radio.ready and duration > 0 then
         radio.ready = true
         radio.knownDuration = duration
+        failStreak = 0
         timer.Remove(radio.timerName)
     end
+
+    checkUpNext(radio)
 
     if radio.ready and not radio.ended then
         local known = radio.knownDuration
@@ -522,11 +706,16 @@ end
 
 --MARK:Creation
 
-local function createRadio(videoId)
+local function createRadio(videoId, playlistId, playlistIndex)
     radioCounter = radioCounter + 1
+
+    if playlistId and not string.match(playlistId, "^[%w_%-]+$") then playlistId = nil end
 
     local radio = setmetatable({
         videoId = videoId,
+        playlistId = playlistId,
+        playlistIndex = playlistIndex,
+        upNextShown = false,
         fileName = "https://www.youtube.com/watch?v=" .. videoId,
         status = "loading",
         title = "",
@@ -571,7 +760,7 @@ local function createRadio(videoId)
 
     html.OnBeginLoadingDocument = inject
     html.OnDocumentReady = inject
-    html:OpenURL(radio.fileName .. "&hl=en")
+    html:OpenURL(radio.fileName .. (radio.playlistId and ("&list=" .. radio.playlistId) or "") .. "&hl=en")
 
     timer.Create(radio.timerName, 2, 0, function()
         if radio.dead or radio.ready then
@@ -588,9 +777,15 @@ local function createRadio(videoId)
     return radio
 end
 
-function btb.playRadio(input)
+function btb.playRadio(input, opts)
     local videoId = btb.extractYoutubeId(input)
     if not videoId then return false end
+
+    opts = istable(opts) and opts or {}
+    local playlistId = opts.playlistId or btb.extractYoutubePlaylistId(input)
+    if not opts.auto then failStreak = 0 end
+
+    if btb.hideUpNextNotification then btb.hideUpNextNotification() end
 
     if btb.cancelPendingPreview then btb.cancelPendingPreview() end
     timer.Remove("BattleBeats_NextPreviewTrack")
@@ -601,11 +796,11 @@ function btb.playRadio(input)
 
     if IsValid(btb.currentPreviewStation) then btb.FadeMusic(btb.currentPreviewStation, false) end
 
-    local radio = createRadio(videoId)
+    local radio = createRadio(videoId, playlistId, opts.playlistIndex)
     btb.currentPreviewStation = radio
     btb.currentPreviewTrack = radio:GetFileName()
     radio:SetVolume(btb.adjustVolume(radio:GetFileName(), nil, true))
-    addToHistory(videoId)
+    if not opts.auto then addToHistory(videoId, radio.playlistId) end
 
     if showsPreviewNotification() then btb.ShowTrackNotification(radio:GetFileName(), false, true) end
 
@@ -641,7 +836,9 @@ end
 function btb.setRadioLoop(state)
     btb.radioLoop = state and true or false
     local radio = getRadio()
-    if radio then pushSettings(radio) end
+    if not radio then return end
+    pushSettings(radio)
+    if btb.radioLoop and radio.upNextShown then hideUpNext(radio) end
 end
 
 --MARK:Settings and commands
@@ -655,6 +852,11 @@ end
 
 cvars.AddChangeCallback("battlebeats_radio_skip_ads", onAdSettingChanged, "battlebeats_radio_skip_ads_sync")
 cvars.AddChangeCallback("battlebeats_radio_force_skip_ads", onAdSettingChanged, "battlebeats_radio_force_skip_ads_sync")
+
+cvars.AddChangeCallback("battlebeats_radio_autoplay", function(_, _, new)
+    local radio = getRadio()
+    if radio and new == "0" and radio.upNextShown then hideUpNext(radio) end
+end, "battlebeats_radio_autoplay_sync")
 
 concommand.Add("battlebeats_radio_play", function(ply, cmd, args, argStr)
     if not btb.playRadio(argStr) then

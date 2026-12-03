@@ -1227,3 +1227,136 @@ function btb.openSubtitles(panel, trackName, subs)
 
     rebuild()
 end
+
+--MARK:Changelog
+local changelogSections = {
+    added = { label = "Added", color = Color(110, 220, 120) },
+    changed = { label = "Changed", color = C.Yellow },
+    fixed = { label = "Fixed", color = Color(100, 180, 255) },
+    removed = { label = "Removed", color = Color(230, 90, 90) },
+}
+local changelogFont = "BattleBeats_ChangelogText"
+
+surface.SetFont("BattleBeats_ChangelogText")
+local _, fontH = surface.GetTextSize("Ag")
+local changelogLineH = fontH + 3
+
+local function buildChangelogLayout(entry)
+    local rows, h = {}, 50
+    for _, section in ipairs(btb.changelog.getSections(entry)) do
+        local style = changelogSections[section.key]
+        rows[#rows + 1] = { y = h, label = style.label, color = style.color }
+        h = h + 32
+        for _, note in ipairs(section.notes) do
+            local lines = wrapMulti(tostring(note), "BattleBeats_ChangelogText", 510)
+            rows[#rows + 1] = { y = h, lines = lines, color = style.color }
+            h = h + #lines * changelogLineH + 8
+        end
+        h = h + 10
+    end
+    if #rows == 0 then
+        rows[1] = { y = h, lines = { "No details for this version" }, color = C.Dim, dim = true }
+        h = h + changelogLineH + 10
+    end
+    return rows, h + 4
+end
+
+local function makeChangelogCard(parent, entry)
+    local rows, height = buildChangelogLayout(entry)
+    local isCurrent = entry.version == btb.currentVersion
+    local versionText = "v" .. entry.version
+    surface.SetFont("Trebuchet24")
+    local versionW = surface.GetTextSize(versionText)
+
+    local card = vgui.Create("DPanel", parent)
+    card:Dock(TOP)
+    card:DockMargin(0, 0, 8, 10)
+    card:SetTall(height)
+    card.Paint = function(self, w, h)
+        draw.RoundedBox(10, 0, 0, w, h, C.Card)
+        draw.SimpleText(versionText, "Trebuchet24", 14, 20, C.Yellow, TL, TC)
+        if isCurrent then
+            draw.SimpleText("◦   CURRENT", "DermaDefaultBold", 24 + versionW, 21, C.C200, TL, TC)
+        end
+        if entry.date ~= "" then
+            draw.SimpleText(entry.date, "DermaDefault", w - 14, 20, C.Dim, TR, TC)
+        end
+        surface.SetDrawColor(ColA(C.Yellow, 50))
+        surface.DrawRect(10, 40, w - 20, 1)
+
+        for _, row in ipairs(rows) do
+            if row.label then
+                draw.SimpleText(row.label, "BattleBeats_ChangelogSection", 14, row.y + 12, row.color, TL, TC)
+            else
+                if not row.dim then
+                    draw.RoundedBox(3, 18, row.y + changelogLineH / 2 - 3, 6, 6, row.color)
+                end
+                for i, line in ipairs(row.lines) do
+                    draw.SimpleText(line, "BattleBeats_ChangelogText", row.dim and 14 or 34, row.y + (i - 1) * changelogLineH, row.dim and C.Dim or C.Text, TL, TT)
+                end
+            end
+        end
+    end
+    return card
+end
+
+function btb.openChangelog(parent)
+    if IsValid(btb.changelogModal) then return end
+
+    local bg, box = createModal(parent, 620, 540, "Changelog")
+    btb.changelogModal = bg
+
+    local state = "loading"
+    local scroll = makeScroll(box)
+    scroll:SetPos(16, 48)
+    scroll:SetSize(588, 438)
+    scroll.PaintOver = function(self, w, h)
+        if state == "ok" then return end
+        if state == "loading" then
+            draw.SimpleText("Loading changelog" .. string.rep(".", math.floor(CurTime() * 3) % 4), "Trebuchet18", w / 2, h / 2, C.Dim, TC, TC)
+        elseif state == "error" then
+            draw.SimpleText("Could not load the changelog", "Trebuchet18", w / 2, h / 2 - 10, C.Warn, TC, TC)
+            draw.SimpleText("Check your connection or open GitHub", "DermaDefault", w / 2, h / 2 + 12, C.Dim, TC, TC)
+        else
+            draw.SimpleText("No changelog entries yet", "Trebuchet18", w / 2, h / 2, C.Dim, TC, TC)
+        end
+    end
+
+    local function load(force)
+        state = "loading"
+        scroll:Clear()
+        btb.changelog.fetch(function(data)
+            if not IsValid(box) then return end
+            if not data then
+                state = "error"
+                return
+            end
+            if #data == 0 then
+                state = "empty"
+                return
+            end
+            for _, entry in ipairs(data) do
+                makeChangelogCard(scroll, entry)
+            end
+            state = "ok"
+        end, force)
+    end
+
+    makeButton(box, 90, 498, 140, 30, "Retry", function() load(true) end, {
+        enabled = function() return state == "error" end
+    })
+    makeButton(box, 240, 498, 140, 30, "GitHub", function()
+        gui.OpenURL(btb.changelog.pageUrl)
+    end, { tip = "Open releases page in browser" })
+    makeButton(box, 390, 498, 140, 30, L("btb.main.volume_cancel"), function() bg:Remove() end)
+
+    btb.changelog.markSeen()
+    load()
+end
+
+concommand.Add("battlebeats_changelog", function()
+    RunConsoleCommand("battlebeats_menu")
+    timer.Simple(0.1, function()
+        if IsValid(btb.frame) then btb.openChangelog(btb.frame) end
+    end)
+end)

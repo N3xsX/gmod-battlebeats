@@ -1,13 +1,13 @@
 local btb = BATTLEBEATS
-local defaultX = tostring(ScrW() - 310)
-local defaultY = tostring(ScrH() / 6)
 
-local notifX = CreateClientConVar("battlebeats_notif_x", defaultX, true, false, "", 0, ScrW())
-local notifY = CreateClientConVar("battlebeats_notif_y", defaultY, true, false, "", 0, ScrH())
+local TL, TC, TR, TT = TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER, TEXT_ALIGN_RIGHT, TEXT_ALIGN_TOP
+local L = language.GetPhrase
+
 local showNotificationVisualizer = CreateClientConVar("battlebeats_show_notification_visualizer", "1", true, false, "", 0, 1)
 local showNotificationPackName = CreateClientConVar("battlebeats_show_notification_pack_name", "1", true, false, "", 0, 1)
 local skipNombat = CreateClientConVar("battlebeats_skip_nombat_names", "1", true, false, "", 0, 1)
 local showBar = CreateClientConVar("battlebeats_show_status_bar", "1", true, false, "", 0, 1)
+local upNext = CreateClientConVar("battlebeats_show_notification_upnext", "1", true, false, "", 0, 1)
 
 btb.packPrefixes = {
     "BattleBeats",
@@ -28,7 +28,7 @@ local stripCache = {}
 function btb.FormatTime(seconds)
     if not seconds or seconds < 0 then return "0:00" end
     local time = string.ToMinutesSeconds(math.floor(seconds))
-    time = string.gsub(time, "^0(%d:)", "%1") -- remove unnecessary 0 in minute mark (eg 01:23 -> 1:23)
+    time = string.gsub(time, "^0(%d:)", "%1")
     return time
 end
 
@@ -50,7 +50,7 @@ local function capitalizeLetters(str)
     return str
 end
 
-function btb.FormatTrackName(trackName) -- cleans file path, extensions, suffix numbers, capitalizes
+function btb.FormatTrackName(trackName)
     trackName = string.GetFileFromFilename(trackName)
     trackName = string.StripExtension(trackName)
     trackName = string.gsub(trackName, "(_%d%d%d)$", "") -- remove numbers from the end of the track name (for SBM packs)
@@ -90,7 +90,7 @@ local function setNotificationText(panel, text)
     surface.SetFont("BattleBeats_Notification_Font")
     panel.displayName = text
     panel.textWidth = surface.GetTextSize(text)
-    panel.isScrolling = panel.textWidth > 280 -- scroll if text too long
+    panel.isScrolling = panel.textWidth > 280
     panel.textX = 10
 end
 
@@ -105,12 +105,7 @@ local function scheduleNotificationHide(panel)
     end)
 end
 
-function btb.HideNotification()
-    local override = hook.Run("BattleBeats_PreHideNotification")
-    if override == true then return end
-    if not IsValid(trackNotification) then return end
-
-    local panel = trackNotification
+local function collapsePanel(panel)
     panel.isHiding = true
     local finalW, finalH = panel:GetWide(), panel:GetTall()
     local finalX, finalY = panel:GetPos()
@@ -146,6 +141,17 @@ function btb.HideNotification()
             end
         end
     end
+end
+
+function btb.HideNotification()
+    local override = hook.Run("BattleBeats_PreHideNotification")
+    if override == true then return end
+    if not IsValid(trackNotification) then return end
+    if trackNotification.upNext then
+        trackNotification.pendingHide = true
+        return
+    end
+    collapsePanel(trackNotification)
 end
 
 local function expandPanel(panel, finalX, finalY, finalWidth, finalHeight, onDone)
@@ -221,15 +227,73 @@ end
 
 local function getPackName(trackName)
     local packName = btb.getTrackData(trackName, true).pack
-    if not packName then return language.GetPhrase("btb.notification.unknown_pack") end
+    if not packName then return L("btb.notification.unknown_pack") end
     return btb.stripPackPrefix(packName)
 end
 
 local finalWidth, finalHeight = 300, 80
+
+local notifId = "notification"
+local notifDefaultX, notifDefaultY = 0.994, 0.18
+local legacyChecked = false
+local function migrateLegacyPosition()
+    if legacyChecked then return end
+    legacyChecked = true
+    if btb.hasHudPos(notifId) then return end
+    local legacyX = CreateClientConVar("battlebeats_notif_x", "-1", true, false)
+    local legacyY = CreateClientConVar("battlebeats_notif_y", "-1", true, false)
+    local px, py = legacyX:GetInt(), legacyY:GetInt()
+    if px >= 0 and py >= 0 then
+        local fx, fy = btb.pixelsToHudPos(px, py, finalWidth, finalHeight)
+        btb.setHudPos(notifId, fx, fy)
+    end
+    legacyX:SetString("-1")
+    legacyY:SetString("-1")
+end
+
+local function getNotificationPos()
+    migrateLegacyPosition()
+    local fx, fy = btb.getHudPos(notifId, notifDefaultX, notifDefaultY)
+    return btb.hudPosToPixels(fx, fy, finalWidth, finalHeight)
+end
 local mfloor = math.floor
 local mClamp = math.Clamp
 local mlog = math.log
 local Lerp = Lerp
+
+local cGold = Color(255, 215, 0)
+local upNextRadius = 16
+local upNextBarX, upNextBarY, upNextBarW, upNextBarH = 40, 60, 216, 5
+
+local function paintUpNext(self, w, h)
+    local up = self.upNext
+    if not up then return end
+
+    draw.RoundedBoxEx(upNextRadius, 0, 0, w, upNextRadius, c000200, true, true, false, false)
+    surface.SetDrawColor(c000200)
+    surface.DrawRect(0, upNextRadius, w, h - upNextRadius)
+    draw.SimpleText("UP NEXT", "BattleBeats_Notification_Font_Misc", upNextBarX + upNextBarW / 2, 10, color_white, TC)
+    surface.SetTexture(gradient)
+    surface.DrawTexturedRect(0, 0, w, h)
+
+    if up.isScrolling then
+        up.textX = up.textX - (50 * FrameTime())
+        if up.textX < -up.textWidth - 50 then
+            up.textX = up.textX + up.textWidth + 40
+        end
+        draw.SimpleText(up.name, "BattleBeats_Notification_Font", up.textX + 30, 25, cGold, TL)
+        draw.SimpleText(up.name, "BattleBeats_Notification_Font", up.textX + up.textWidth + 70, 25, cGold, TL)
+    else
+        draw.SimpleText(up.name, "BattleBeats_Notification_Font", 150, 25, cGold, TC)
+    end
+
+    local station = up.isPreview and btb.currentPreviewStation or getRadioStation()
+    local remaining = IsValid(station) and math.max(station:GetLength() - station:GetTime(), 0) or 0
+    local fraction = mClamp(remaining / up.leadTime, 0, 1)
+
+    draw.RoundedBox(4, upNextBarX, upNextBarY, upNextBarW, upNextBarH, c100100100)
+    draw.RoundedBox(4, upNextBarX, upNextBarY, upNextBarW * fraction, upNextBarH, cGold)
+end
 
 function btb.ShowTrackNotification(trackName, inCombat, isPreviewedTrack)
     if not trackName then return end
@@ -272,8 +336,7 @@ function btb.ShowTrackNotification(trackName, inCombat, isPreviewedTrack)
         trackNotification:Remove()
     end
 
-    local finalX = notifX:GetInt()
-    local finalY = notifY:GetInt()
+    local finalX, finalY = getNotificationPos()
 
     local panel = vgui.Create("DPanel")
     panel.startTime = CurTime()
@@ -304,16 +367,17 @@ function btb.ShowTrackNotification(trackName, inCombat, isPreviewedTrack)
     local progressBarX, progressBarY = 40, 60
     local progressBarWidth, progressBarHeight = 216, 5
 
-    --local from = language.GetPhrase("btb.notification.from")
+    --local from = L("btb.notification.from")
 
     local fft = {}
     panel.Paint = function(self, w, h)
+        if self.upNext then return paintUpNext(self, w, h) end
         draw.RoundedBoxEx(radius, 0, 0, w, radius, c000200, true, true, false, false)
         surface.SetDrawColor(c000200)
         surface.DrawRect(0, radius, w, h - radius)
         local statusLabel = self.status and (self.statusText or statusTexts[self.status])
         local headerText = statusLabel or "#btb.notification.now_playing"
-        draw.SimpleText(headerText, "BattleBeats_Notification_Font_Misc", progressBarX + progressBarWidth / 2, 10, color_white, TEXT_ALIGN_CENTER)
+        draw.SimpleText(headerText, "BattleBeats_Notification_Font_Misc", progressBarX + progressBarWidth / 2, 10, color_white, TC)
         surface.SetTexture(gradient)
         surface.DrawTexturedRect(0, 0, w, h)
 
@@ -332,7 +396,6 @@ function btb.ShowTrackNotification(trackName, inCombat, isPreviewedTrack)
                         idx = mfloor((#fft) ^ t)
                     end
 
-                    -- raw amplitude
                     local amp = fft[idx] or 0
                     if i <= bars / 2 then
                         amp = amp * 2
@@ -365,10 +428,10 @@ function btb.ShowTrackNotification(trackName, inCombat, isPreviewedTrack)
             if self.textX < -self.textWidth - 50 then
                 self.textX = self.textX + self.textWidth + 40
             end
-            draw.SimpleText(self.displayName, "BattleBeats_Notification_Font", self.textX + 30, 25, textColor, TEXT_ALIGN_LEFT)
-            draw.SimpleText(self.displayName, "BattleBeats_Notification_Font", self.textX + self.textWidth + 70, 25, textColor, TEXT_ALIGN_LEFT)
+            draw.SimpleText(self.displayName, "BattleBeats_Notification_Font", self.textX + 30, 25, textColor, TL)
+            draw.SimpleText(self.displayName, "BattleBeats_Notification_Font", self.textX + self.textWidth + 70, 25, textColor, TL)
         else
-            draw.SimpleText(self.displayName, "BattleBeats_Notification_Font", 150, 25, textColor, TEXT_ALIGN_CENTER)
+            draw.SimpleText(self.displayName, "BattleBeats_Notification_Font", 150, 25, textColor, TC)
         end
 
         if statusLabel and showBar:GetBool() then
@@ -377,18 +440,17 @@ function btb.ShowTrackNotification(trackName, inCombat, isPreviewedTrack)
             local currentTime = IsValid(station) and station:GetTime() or 0
             local trackDuration = IsValid(station) and station:GetLength() or 0
             local progress = trackDuration > 0 and math.Clamp(currentTime / trackDuration, 0, 1) or 0
-
             local elapsedTime = CurTime() - self.startTime
             if mfloor(elapsedTime % 30) < 4 and showNotificationPackName:GetBool() then -- text visible for 4 seconds every 30 seconds
-                draw.SimpleText(self.packName, "CenterPrintText", progressBarX + progressBarWidth / 2, progressBarY - 6, color_white, TEXT_ALIGN_CENTER)
+                draw.SimpleText(self.packName, "CenterPrintText", progressBarX + progressBarWidth / 2, progressBarY - 6, color_white, TC)
             else
                 draw.RoundedBox(4, progressBarX, progressBarY, progressBarWidth, progressBarHeight, c100100100)
                 draw.RoundedBox(4, progressBarX, progressBarY, progressBarWidth * progress, progressBarHeight, textColor)
-                draw.SimpleText(btb.FormatTime(currentTime), "CenterPrintText", progressBarX - 5, progressBarY - 6, color_white, TEXT_ALIGN_RIGHT)
-                draw.SimpleText(btb.FormatTime(trackDuration), "CenterPrintText", progressBarX + progressBarWidth + 5, progressBarY - 6, color_white, TEXT_ALIGN_LEFT)
+                draw.SimpleText(btb.FormatTime(currentTime), "CenterPrintText", progressBarX - 5, progressBarY - 6, color_white, TR)
+                draw.SimpleText(btb.FormatTime(trackDuration), "CenterPrintText", progressBarX + progressBarWidth + 5, progressBarY - 6, color_white, TL)
             end
         elseif showNotificationPackName:GetBool() then
-            draw.SimpleText(self.packName, "CenterPrintText", progressBarX + progressBarWidth / 2, progressBarY - 6, color_white, TEXT_ALIGN_CENTER)
+            draw.SimpleText(self.packName, "CenterPrintText", progressBarX + progressBarWidth / 2, progressBarY - 6, color_white, TC)
         end
     end
 
@@ -401,10 +463,61 @@ function btb.ShowTrackNotification(trackName, inCombat, isPreviewedTrack)
     end
 end
 
+--MARK:Up next
+
+local function createUpNextPanel()
+    if IsValid(trackNotification) then trackNotification:Remove() end
+
+    local panel = vgui.Create("DPanel")
+    trackNotification = panel
+    panel.upNextOnly = true
+    panel.pendingHide = true
+    panel.Paint = paintUpNext
+    panel:SetAlpha(0)
+
+    local finalX, finalY = getNotificationPos()
+    expandPanel(panel, finalX, finalY, finalWidth, finalHeight)
+    return panel
+end
+
+function btb.showUpNextNotification(title, playlistName, leadTime, isPreview)
+    if not upNext:GetBool() then return end
+    if not isstring(title) then return end
+    leadTime = leadTime or 10
+
+    local panel = trackNotification
+    if not IsValid(panel) or panel.isHiding then
+        panel = createUpNextPanel()
+    end
+
+    if panel.upNext and panel.upNext.name == title then
+        panel.upNext.leadTime = leadTime
+        return
+    end
+
+    surface.SetFont("BattleBeats_Notification_Font")
+    local textWidth = surface.GetTextSize(title)
+    panel.upNext = {
+        name = title,
+        leadTime = leadTime,
+        isPreview = isPreview,
+        textWidth = textWidth,
+        isScrolling = textWidth > 280,
+        textX = 10
+    }
+end
+
+function btb.hideUpNextNotification()
+    local panel = trackNotification
+    if not IsValid(panel) or not panel.upNext then return end
+    panel.upNext = nil
+    if panel.pendingHide and not panel.isHiding then collapsePanel(panel) end
+end
+
 function btb.updateNotification(data)
     if not istable(data) then return false end
 
-    if not IsValid(trackNotification) or trackNotification.isHiding then
+    if not IsValid(trackNotification) or trackNotification.isHiding or trackNotification.upNextOnly then
         local radio = getRadioStation()
         local previewCvar = GetConVar("battlebeats_show_preview_notification")
         local allowed = not previewCvar or previewCvar:GetBool()
@@ -434,28 +547,48 @@ function btb.updateNotification(data)
     return true
 end
 
-local function addNotificationPreview() -- shows outline box when adjusting notif X/Y
-    local startTime = CurTime()
-    local finalX = notifX:GetInt()
-    local finalY = notifY:GetInt()
-
-    hook.Add("HUDPaint", "BattleBeats_NotificationPreview", function()
-        surface.SetDrawColor(255, 255, 255, 100)
-        surface.DrawOutlinedRect(finalX, finalY, finalWidth, finalHeight)
-        draw.SimpleText("#btb.notification.position", "DermaDefault", finalX + finalWidth / 2, finalY + finalHeight / 2, Color(255, 255, 255), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
-        if CurTime() - startTime > 5 then
-            hook.Remove("HUDPaint", "BattleBeats_NotificationPreview")
-            if IsValid(trackNotification) then
-                trackNotification:SetPos(finalX, finalY)
-            end
-        end
-    end)
+local mockTextColor = Color(0, 255, 0)
+local function paintNotificationMock(x, y, w, h)
+    draw.RoundedBoxEx(upNextRadius, x, y, w, upNextRadius, c000200, true, true, false, false)
+    surface.SetDrawColor(c000200)
+    surface.DrawRect(x, y + upNextRadius, w, h - upNextRadius)
+    draw.SimpleText(L("btb.notification.now_playing"), "BattleBeats_Notification_Font_Misc", x + upNextBarX + upNextBarW / 2, y + 10, color_white, TC)
+    surface.SetTexture(gradient)
+    surface.DrawTexturedRect(x, y, w, h)
+    draw.SimpleText("Example Track", "BattleBeats_Notification_Font", x + 150, y + 25, mockTextColor, TC)
+    draw.RoundedBox(4, x + upNextBarX, y + upNextBarY, upNextBarW, upNextBarH, c100100100)
+    draw.RoundedBox(4, x + upNextBarX, y + upNextBarY, upNextBarW * 0.4, upNextBarH, mockTextColor)
+    draw.SimpleText("1:23", "CenterPrintText", x + upNextBarX - 5, y + upNextBarY - 6, color_white, TR)
+    draw.SimpleText("4:56", "CenterPrintText", x + upNextBarX + upNextBarW + 5, y + upNextBarY - 6, color_white, TL)
 end
 
-hook.Add("OnScreenSizeChanged", "BattleBeats_NotifResize", function(_, _, nw, nh)
-    RunConsoleCommand("battlebeats_notif_x", tostring(mClamp(nw - 310, 0, nw)))
-    RunConsoleCommand("battlebeats_notif_y", tostring(mClamp(nh / 6, 0, nh)))
+local function editPos()
+    migrateLegacyPosition()
+    btb.openPositionEditor(notifId, finalWidth, finalHeight, paintNotificationMock, {
+        defaultX = notifDefaultX,
+        defaultY = notifDefaultY,
+        onOpen = function()
+            if IsValid(trackNotification) then trackNotification:SetVisible(false) end
+            if IsValid(btb.frame) then btb.frame:SetVisible(false) end
+        end,
+        onClose = function(saved)
+            if IsValid(trackNotification) then
+                trackNotification:SetVisible(true)
+                if saved and not trackNotification.isHiding then
+                    trackNotification:SetPos(getNotificationPos())
+                end
+            end
+            if IsValid(btb.frame) then btb.frame:SetVisible(true) end
+        end
+    })
+end
+
+concommand.Add("battlebeats_edit_notification_pos", function()
+    editPos()
 end)
 
-cvars.AddChangeCallback("battlebeats_notif_x", function() addNotificationPreview() end, "BattleBeatsNotifX")
-cvars.AddChangeCallback("battlebeats_notif_y", function() addNotificationPreview() end, "BattleBeatsNotifY")
+hook.Add("OnScreenSizeChanged", "battlebeats_notif_resize", function()
+    if IsValid(trackNotification) and not trackNotification.isHiding and not trackNotification.Think then
+        trackNotification:SetPos(getNotificationPos())
+    end
+end)

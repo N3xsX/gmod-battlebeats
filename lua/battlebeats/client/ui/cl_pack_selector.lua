@@ -1131,6 +1131,43 @@ local function makeIconButton(parent, x, y, mat, tip, onClick)
     return b
 end
 
+local function makeChangelogButton(parent, x, y)
+    local b = vgui.Create("DButton", parent)
+    b:SetPos(x, y)
+    b:SetSize(40, 40)
+    b:SetText("")
+    b:SetCursor("hand")
+    b:SetTooltip("What's new")
+    b:SetTooltipPanelOverride("BattleBeatsTooltip")
+    b.Paint = function(self, w, h)
+        local hov = animHover(self, "Hov", self:IsHovered())
+        local down = self:IsDown()
+        local bgCol = down and C.C40 or LerpColor(hov, C.C50, C.C70)
+        draw.RoundedBox(10, 0, 0, w, h, LerpColor(hov, C.C70, C.Yellow))
+        draw.RoundedBox(9, 1, 1, w - 2, h - 2, bgCol)
+
+        local oy = down and 1 or 0
+        local iconCol = ColA(color_white, 190 + 65 * hov)
+        draw.RoundedBox(4, 11, 9 + oy, 18, 22, iconCol)
+        draw.RoundedBox(3, 12, 10 + oy, 16, 20, bgCol)
+        surface.SetDrawColor(iconCol)
+        for i = 0, 2 do
+            surface.DrawRect(15, 15 + i * 5 + oy, 10, 2)
+        end
+
+        if btb.changelog and btb.changelog.hasUnseen() then
+            local pulse = 0.6 + 0.4 * math.sin(CurTime() * 4)
+            draw.RoundedBox(6, w - 15, 2, 12, 12, bgCol)
+            draw.RoundedBox(5, w - 14, 3, 10, 10, ColA(C.Yellow, 255 * pulse))
+        end
+    end
+    b.DoClick = function()
+        surface.PlaySound(btbClickSnd)
+        if isfunction(btb.openChangelog) then btb.openChangelog(frame) end
+    end
+    return b
+end
+
 local volWoff, volWon = 40, 230
 local vol0, vol1 = 46, volWon - 52
 local function buildVolume(parent)
@@ -1445,6 +1482,13 @@ local function formatAgo(timestamp)
     return math.floor(diff / 86400) .. " d ago"
 end
 
+local function isPlaylistLoading()
+    local radio = btb.getRadio()
+    if not radio or not radio:getPlaylistId() or radio:isReady() then return false end
+    local playlist = btb.getRadioPlaylist()
+    return not playlist or playlist.id ~= radio:getPlaylistId()
+end
+
 local function buildRadioTab(ui)
     local div = ui.scrollPanel:Add("DPanel")
     div:Dock(TOP)
@@ -1579,6 +1623,7 @@ local function buildRadioTab(ui)
         addSwitchRow(menu, "Force skip", "Skips ads right away. When off, it waits about 7 seconds first", "battlebeats_radio_force_skip_ads", function()
             return not radioBool("battlebeats_radio_skip_ads")
         end)
+        addSwitchRow(menu, "Playlist autoplay", "Plays the next video of a playlist and shows UP NEXT before the end. Does nothing for single videos", "battlebeats_radio_autoplay")
 
         local x, y = self:LocalToScreen(0, self:GetTall() + 2)
         menu:Open(x, y, false, self)
@@ -1681,11 +1726,37 @@ local function buildRadioTab(ui)
         draw.SimpleText(fitText("By using Radio, you agree to YouTube's Terms of Service. Videos are streamed directly from YouTube. BattleBeats does not host or store any video content", "DermaDefault", w - 60), "DermaDefault", w / 2, h - 20, C.Dim, TC, TC)
     end
 
-    --MARK:History
+    --MARK:History and playlist
     local header = ui.scrollPanel:Add("DPanel")
     header:Dock(TOP)
     header:SetTall(30)
     header:DockMargin(20, 5, 20, 0)
+
+    local listTabs = {}
+    local function addListTab(id, label)
+        surface.SetFont("BattleBeats_Font")
+
+        local tab = vgui.Create("DButton", header)
+        tab:SetText("")
+        tab:SetCursor("hand")
+        tab.tabWidth = surface.GetTextSize(label)
+        tab.Paint = function(self, w, h)
+            local active = btb.radioListTab == id
+            local hov = animHover(self, "Hov", self:IsHovered() or active)
+            draw.SimpleText(label, "BattleBeats_Font", 0, h / 2, LerpColor(hov, C.C100, color_white), TL, TC)
+            if active then draw.RoundedBox(1, 0, h - 3, w, 2, C.Yellow) end
+        end
+        tab.DoClick = function()
+            if btb.radioListTab == id then return end
+            surface.PlaySound(btbClickSnd)
+            btb.radioListTab = id
+        end
+
+        table.insert(listTabs, tab)
+    end
+
+    addListTab("history", "History")
+    addListTab("playlist", "Playlist")
 
     local clearBtn = vgui.Create("DButton", header)
     clearBtn:SetText("")
@@ -1696,51 +1767,66 @@ local function buildRadioTab(ui)
     end
     clearBtn.DoClick = function()
         surface.PlaySound(btbClickSnd)
-        btb.clearRadioHistory()
+        if btb.radioListTab == "playlist" then
+            btb.clearRadioPlaylist()
+        else
+            btb.clearRadioHistory()
+        end
     end
 
     header.PerformLayout = function(self, w, h)
         clearBtn:SetSize(60, h)
         clearBtn:SetPos(w - 60, 0)
+
+        local x = 0
+        for _, tab in ipairs(listTabs) do
+            tab:SetSize(tab.tabWidth, h)
+            tab:SetPos(x, 0)
+            x = x + tab.tabWidth + 24
+        end
+        self.lineStart = x - 24 + 10
     end
 
     header.Paint = function(self, w, h)
-        surface.SetFont("BattleBeats_Font")
-        local textW = surface.GetTextSize("History")
-        draw.SimpleText("History", "BattleBeats_Font", 0, h / 2, P.Divider, TL, TC)
-        local lineStart = textW + 10
+        local lineStart = self.lineStart or 0
         local lineEnd = w - 70
         if lineEnd > lineStart then
             draw.RoundedBox(2, lineStart, h / 2 - 1, lineEnd - lineStart, 3, P.Divider)
         end
     end
 
-    local historyWrap = ui.scrollPanel:Add("DPanel")
-    historyWrap:Dock(TOP)
-    historyWrap:SetTall(246)
-    historyWrap:DockMargin(20, 5, 20, 0)
-    historyWrap.Paint = nil
+    local listWrap = ui.scrollPanel:Add("DPanel")
+    listWrap:Dock(TOP)
+    listWrap:SetTall(246)
+    listWrap:DockMargin(20, 5, 20, 0)
+    listWrap.Paint = nil
 
-    local historyScroll = makeScroll(historyWrap)
-    historyScroll:Dock(FILL)
+    local listScroll = makeScroll(listWrap)
+    listScroll:Dock(FILL)
+
+    local playlistRows = {}
+
+    local function addEmptyLabel(text)
+        local label = listScroll:Add("DLabel")
+        label:Dock(TOP)
+        label:SetTall(60)
+        label:SetText(text)
+        label:SetFont("BattleBeats_Font")
+        label:SetTextColor(C.C100)
+        label:SetContentAlignment(5)
+    end
 
     local function rebuildHistory()
-        historyScroll:Clear()
+        listScroll:Clear()
 
         local history = btb.getRadioHistory()
         if #history == 0 then
-            local label = historyScroll:Add("DLabel")
-            label:Dock(TOP)
-            label:SetTall(60)
-            label:SetText("No history yet")
-            label:SetFont("BattleBeats_Font")
-            label:SetTextColor(C.C100)
-            label:SetContentAlignment(5)
+            addEmptyLabel("No history yet")
             return
         end
 
         for _, entry in ipairs(history) do
-            local row = historyScroll:Add("DPanel")
+            local row = listScroll:Add("DPanel")
             row:Dock(TOP)
             row:SetTall(46)
             row:DockMargin(0, 0, 8, 4)
@@ -1777,6 +1863,7 @@ local function buildRadioTab(ui)
                 draw.SimpleText(fitText(title, "DermaDefaultBold", w - 130), "DermaDefaultBold", 14, 15, color_white, TL, TC)
 
                 local info = formatAgo(entry.time)
+                if entry.list then info = info .. "   -   Playlist" end
                 if current then info = info .. "   -   Now playing" end
                 draw.SimpleText(info, "DermaDefault", 14, 32, current and C.Yellow or C.C200, TL, TC)
             end
@@ -1784,15 +1871,104 @@ local function buildRadioTab(ui)
             row.OnMousePressed = function(self, code)
                 if code ~= MOUSE_LEFT then return end
                 surface.PlaySound(btbClickSnd)
-                btb.playRadio(entry.id)
+                btb.playRadio(entry.id, { playlistId = entry.list })
             end
         end
     end
 
-    historyScroll.Think = function(self)
-        if self.historyVersion ~= btb.radioHistoryVersion then
-            self.historyVersion = btb.radioHistoryVersion
-            rebuildHistory()
+    local function rebuildPlaylist()
+        listScroll:Clear()
+        playlistRows = {}
+
+        local playlist = btb.getRadioPlaylist()
+        if isPlaylistLoading() then
+            addEmptyLabel("Loading playlist...")
+            return
+        end
+        if not playlist then
+            addEmptyLabel("No playlist yet - play a video that belongs to a playlist")
+            return
+        end
+
+        local titleRow = listScroll:Add("DPanel")
+        titleRow:Dock(TOP)
+        titleRow:SetTall(24)
+        titleRow:DockMargin(0, 0, 8, 4)
+        titleRow.Paint = function(self, w, h)
+            local name = playlist.title ~= "" and playlist.title or "Playlist"
+            draw.SimpleText(fitText(name .. "  (" .. #playlist.items .. ")", "DermaDefaultBold", w - 10), "DermaDefaultBold", 4, h / 2, C.C200, TL, TC)
+        end
+
+        for i, item in ipairs(playlist.items) do
+            local row = listScroll:Add("DPanel")
+            row:Dock(TOP)
+            row:SetTall(36)
+            row:DockMargin(0, 0, 8, 4)
+            row:SetCursor("hand")
+            playlistRows[i] = row
+
+            row.Paint = function(self, w, h)
+                local current = listScroll.currentIndex == i
+                local hov = animHover(self, "Hov", self:IsHovered())
+
+                draw.RoundedBox(6, 0, 0, w, h, LerpColor(hov, P.Idle, P.Hover))
+                if current then btb.drawRoundedOutline(6, 0, 0, w, h, 1, C.Yellow) end
+
+                draw.SimpleText(current and "▶" or tostring(i), "DermaDefaultBold", 24, h / 2, current and C.Yellow or C.C200, TC, TC)
+
+                local title = (item.title and item.title ~= "") and item.title or ("youtu.be/" .. item.id)
+                draw.SimpleText(fitText(title, "DermaDefaultBold", w - 130), "DermaDefaultBold", 48, h / 2, color_white, TL, TC)
+
+                if item.duration and item.duration > 0 then
+                    draw.SimpleText(btb.FormatTime(item.duration), "DermaDefault", w - 14, h / 2, C.C200, TR, TC)
+                end
+            end
+
+            row.OnMousePressed = function(self, code)
+                if code ~= MOUSE_LEFT then return end
+                surface.PlaySound(btbClickSnd)
+                btb.playRadio(item.id, { playlistId = playlist.id, playlistIndex = i })
+            end
+        end
+    end
+
+    local function scrollToCurrent()
+        timer.Simple(0, function()
+            if not IsValid(listScroll) or btb.radioListTab ~= "playlist" then return end
+            local row = playlistRows[listScroll.currentIndex]
+            if IsValid(row) and listScroll.ScrollToChild then
+                listScroll:InvalidateLayout(true)
+                listScroll:ScrollToChild(row)
+            end
+        end)
+    end
+
+    listScroll.Think = function(self)
+        local radio = btb.getRadio()
+        self.currentIndex = radio and radio:getPlaylistIndex() or nil
+
+        local tab = btb.radioListTab
+        local version = tab == "playlist" and btb.radioPlaylistVersion or btb.radioHistoryVersion
+        local loading = tab == "playlist" and isPlaylistLoading()
+
+        if self.shownTab ~= tab or self.shownVersion ~= version or self.shownLoading ~= loading then
+            self.shownTab = tab
+            self.shownVersion = version
+            self.shownLoading = loading
+            self.shownIndex = self.currentIndex
+
+            if tab == "playlist" then
+                rebuildPlaylist()
+                scrollToCurrent()
+            else
+                rebuildHistory()
+            end
+            return
+        end
+
+        if tab == "playlist" and self.shownIndex ~= self.currentIndex then
+            self.shownIndex = self.currentIndex
+            scrollToCurrent()
         end
     end
 end
@@ -1868,6 +2044,7 @@ local function openBTBmenu()
     makeIconButton(frame, 10, 650, Material("btbeq.png", "smooth"), "BassFX", function()
         RunConsoleCommand("battlebeats_equalizer_menu")
     end)
+    makeChangelogButton(frame, 903, 650)
     buildVolume(frame)
 
     local function bigButton(x, w, text)
@@ -1899,28 +2076,34 @@ local function openBTBmenu()
     buildScrollHint(ui)
 
     --MARK:Preview next / previous
+    function btb.getNextPreviewTrack(direction)
+        if not btb.currentPreviewTrack or not btb.musicPacks then return end
+        local list = ui.previewList or ui.currentFilteredTracks
+        if not list or #list == 0 then return end
+
+        local n = #list
+        local current = table.KeyFromValue(list, btb.currentPreviewTrack) or 1
+        for i = 1, n do
+            local candidate = list[wrapIndex(current + direction * i, n)]
+            if not ui.skipExcluded or not btb.getTrackData(candidate).exl then
+                return candidate
+            end
+        end
+        return list[wrapIndex(current + direction, n)]
+    end
+
     function btb.SwitchPreviewTrack(direction)
         if IsValid(btb.currentPreviewStation) and btb.currentPreviewStation.isYoutube then return end -- radio has no track list
         if not btb.currentPreviewTrack or not btb.musicPacks then return end
         local list = ui.previewList or ui.currentFilteredTracks
         if not list or #list == 0 then return end
 
-        local n = #list
-        local current = table.KeyFromValue(list, btb.currentPreviewTrack)
-        if not current then
-            btb.currentPreviewTrack = list[1]
-            current = 1
-        end
+        btb.hideUpNextNotification()
 
-        local nextTrack
-        for i = 1, n do
-            local candidate = list[wrapIndex(current + direction * i, n)]
-            if not ui.skipExcluded or not btb.getTrackData(candidate).exl then
-                nextTrack = candidate
-                break
-            end
+        if not table.KeyFromValue(list, btb.currentPreviewTrack) then
+            btb.currentPreviewTrack = list[1]
         end
-        btb.currentPreviewTrack = nextTrack or list[wrapIndex(current + direction, n)]
+        btb.currentPreviewTrack = btb.getNextPreviewTrack(direction) or btb.currentPreviewTrack
 
         btb.PlayNextTrackPreview(btb.currentPreviewTrack, nil, false, function()
             btb.SwitchPreviewTrack(direction)
@@ -2218,6 +2401,7 @@ local function openBTBmenu()
         btb.saveTrackData()
         if IsValid(btb.optionsFrame) then btb.optionsFrame:Remove() end
         timer.Remove("BattleBeats_NextPreviewTrack")
+        --btb.hideUpNextNotification()
 
         local st = btb.currentPreviewStation
         local radioActive = IsValid(st) and st.isYoutube

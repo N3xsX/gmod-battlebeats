@@ -1,17 +1,12 @@
 BATTLEBEATS = BATTLEBEATS or {}
 local btb = BATTLEBEATS
 
-local lastAmbienceLength = 0
-local lastAmbienceTotalLength = nil
-local lastAmbienceTrack = nil
-local lastAmbiencePosition = nil
-local combatStartTime = nil
+btb.currentVersion = "3.0.3"
 
-local lastCombatLength = 0
-local lastCombatTotalLength = nil
-local lastCombatTrack = nil
-local lastCombatPosition = nil
-local ambienceStartTime = nil
+local last = {
+    ambient = {length = 0, totalLength = nil, track = nil, position = nil, start = nil},
+    combat = {length = 0, totalLength = nil, track = nil, position = nil, start = nil}
+}
 
 btb.disableAmbient = false
 btb.disableCombat = false
@@ -46,9 +41,6 @@ btb.threatScore = 0
 btb.disableSwitch = btb.disableSwitch or false -- btb.isInCombat will still update
 btb.disableNextTrackTimer = btb.disableNextTrackTimer or false
 btb.disableCheckingTimer = btb.disableCheckingTimer or false
-
-btb.currentVersion = "3.0.2"
-CreateClientConVar("battlebeats_seen_version", "", true, false)
 
 CreateClientConVar("battlebeats_detection_mode", "1", true, true, "", 0, 1)
 CreateClientConVar("battlebeats_npc_combat", "0", true, true, "", 0, 1)
@@ -412,7 +404,7 @@ function btb.GetRandomTrack(packs, isCombat, previousTrack, exclusivePlayOnly)
         end
         btb.print(3, "GetRandomTrack", "Available after exclusion:", #availableTracks)
         if #availableTracks > 1 then
-            local lastTrack = isCombat and lastCombatTrack or lastAmbienceTrack
+            local lastTrack = isCombat and last.combat.track or last.ambient.track
             if lastTrack then
                 local filteredTracks = {}
                 for _, track in ipairs(availableTracks) do
@@ -597,12 +589,12 @@ function btb.PlayNextTrack(track, time, cFadeIn, cFadeOut, priority, properties)
 
     -- store last track info based on combat state
     if not btb.isInCombat then
-        lastAmbienceTrack = track
-        cookie.Set("battlebeats_last_track", lastAmbienceTrack)
-        lastAmbienceLength = 0
+        last.ambient.track = track
+        cookie.Set("battlebeats_last_track", last.ambient.track)
+        last.ambient.length = 0
     else
-        lastCombatTrack = track
-        lastCombatLength = 0
+        last.combat.track = track
+        last.combat.length = 0
     end
 
     if properties.noNotification then -- hide any previous notifications
@@ -656,11 +648,11 @@ function btb.PlayNextTrack(track, time, cFadeIn, cFadeOut, priority, properties)
 
             local trackLength = trimData and trimData.finish or station:GetLength()
             if not btb.isInCombat then
-                lastAmbiencePosition = station:GetTime()
-                lastAmbienceTotalLength = trackLength
+                last.ambient.position = station:GetTime()
+                last.ambient.totalLength = trackLength
             else
-                lastCombatPosition = station:GetTime()
-                lastCombatTotalLength = trackLength
+                last.combat.position = station:GetTime()
+                last.combat.totalLength = trackLength
             end
 
             local startTime = time or 0
@@ -720,11 +712,11 @@ function btb.PlayNextTrack(track, time, cFadeIn, cFadeOut, priority, properties)
                         btb.priorityStates[priority] = state
                     else
                         if not btb.isInCombat then
-                            lastAmbiencePosition = station:GetTime()
-                            lastAmbienceLength = lastAmbienceLength + 1
+                            last.ambient.position = station:GetTime()
+                            last.ambient.length = last.ambient.length + 1
                         else
-                            lastCombatPosition = station:GetTime()
-                            lastCombatLength = lastCombatLength + 1
+                            last.combat.position = station:GetTime()
+                            last.combat.length = last.combat.length + 1
                         end
                     end
                 end
@@ -908,36 +900,36 @@ local function switchTrack(npcTrack)
             local shouldContinue = npcState and ((CurTime() - npcState.time <= combatWaitTime:GetInt()) or alwaysContinue:GetBool()) or false
 
             if npcState and npcState.track == npcTrack and shouldContinue then
-                local offset = getOffset(npcState.position, lastAmbienceLength, npcState.totalLength)
-                tryPlayTrackWithOffset(npcState.track, offset, lastAmbienceTrack, false, priority)
+                local offset = getOffset(npcState.position, last.ambient.length, npcState.totalLength)
+                tryPlayTrackWithOffset(npcState.track, offset, last.ambient.track, false, priority)
             else
                 btb.PlayNextTrack(npcTrack, nil, nil, nil, priority)
             end
             lastCombatTrackPriority = priority
         else
-            local shouldContinue = (CurTime() - ambienceStartTime <= combatWaitTime:GetInt() and lastCombatTrack) or (alwaysContinue:GetBool() and lastCombatTrack)
+            local shouldContinue = (CurTime() - last.ambient.start <= combatWaitTime:GetInt() and last.combat.track) or (alwaysContinue:GetBool() and last.combat.track)
             if shouldContinue then
-                if exclusivePlay:GetBool() and lastAmbienceTrack then
-                    local samePack = same(lastCombatTrack, lastAmbienceTrack)
+                if exclusivePlay:GetBool() and last.ambient.track then
+                    local samePack = same(last.combat.track, last.ambient.track)
                     if not samePack then
                         -- pick a different track from same pack
-                        local track = btb.GetRandomTrack(btb.currentPacks, btb.isInCombat, lastAmbienceTrack, true)
+                        local track = btb.GetRandomTrack(btb.currentPacks, btb.isInCombat, last.ambient.track, true)
                         if track then btb.PlayNextTrack(track) end
                     else
                         -- continue same combat track from calculated offset
-                        local offset = getOffset(lastCombatPosition, lastAmbienceLength, lastCombatTotalLength)
-                        tryPlayTrackWithOffset(lastCombatTrack, offset, lastAmbienceTrack, true)
+                        local offset = getOffset(last.combat.position, last.ambient.length, last.combat.totalLength)
+                        tryPlayTrackWithOffset(last.combat.track, offset, last.ambient.track, true)
                     end
                 else
-                    local offset = getOffset(lastCombatPosition, lastAmbienceLength, lastCombatTotalLength)
-                    tryPlayTrackWithOffset(lastCombatTrack, offset, lastAmbienceTrack)
+                    local offset = getOffset(last.combat.position, last.ambient.length, last.combat.totalLength)
+                    tryPlayTrackWithOffset(last.combat.track, offset, last.ambient.track)
                 end
             else
                 if exclusivePlay:GetBool() then
-                    local track = btb.GetRandomTrack(btb.currentPacks, btb.isInCombat, lastAmbienceTrack, true)
+                    local track = btb.GetRandomTrack(btb.currentPacks, btb.isInCombat, last.ambient.track, true)
                     if track then btb.PlayNextTrack(track) end
                 else
-                    local track = btb.GetRandomTrack(btb.currentPacks, btb.isInCombat, lastAmbienceTrack)
+                    local track = btb.GetRandomTrack(btb.currentPacks, btb.isInCombat, last.ambient.track)
                     if track then btb.PlayNextTrack(track) end
                 end
             end
@@ -949,22 +941,22 @@ local function switchTrack(npcTrack)
             btb.HideNotification()
             return
         end
-        if (CurTime() - combatStartTime <= ambientWaitTime:GetInt() and lastAmbienceTrack) or (alwaysContinue:GetBool() and lastAmbienceTrack) then
-            if exclusivePlay:GetBool() and lastCombatTrack then
-                local samePack = same(lastAmbienceTrack, lastCombatTrack)
+        if (CurTime() - last.combat.start <= ambientWaitTime:GetInt() and last.ambient.track) or (alwaysContinue:GetBool() and last.ambient.track) then
+            if exclusivePlay:GetBool() and last.combat.track then
+                local samePack = same(last.ambient.track, last.combat.track)
                 if not samePack then
-                    local track = btb.GetRandomTrack(btb.currentPacks, btb.isInCombat, lastCombatTrack, true)
+                    local track = btb.GetRandomTrack(btb.currentPacks, btb.isInCombat, last.combat.track, true)
                     if track then btb.PlayNextTrack(track) end
                 else
-                    local offset = getOffset(lastAmbiencePosition, lastCombatLength, lastAmbienceTotalLength)
-                    tryPlayTrackWithOffset(lastAmbienceTrack, offset, lastCombatTrack, true)
+                    local offset = getOffset(last.ambient.position, last.combat.length, last.ambient.totalLength)
+                    tryPlayTrackWithOffset(last.ambient.track, offset, last.combat.track, true)
                 end
             else
-                local offset = getOffset(lastAmbiencePosition, lastCombatLength, lastAmbienceTotalLength)
-                tryPlayTrackWithOffset(lastAmbienceTrack, offset, lastCombatTrack)
+                local offset = getOffset(last.ambient.position, last.combat.length, last.ambient.totalLength)
+                tryPlayTrackWithOffset(last.ambient.track, offset, last.combat.track)
             end
         else
-            local track = btb.GetRandomTrack(btb.currentPacks, btb.isInCombat, lastCombatTrack)
+            local track = btb.GetRandomTrack(btb.currentPacks, btb.isInCombat, last.combat.track)
             if track then btb.PlayNextTrack(track) end
         end
     end
@@ -1154,13 +1146,13 @@ timer.Create("BattleBeats_ClientCombatCheck", 0.5, 0, function()
     if btb.disableSwitch then return end
 
     if btb.isInCombat ~= lastCombatState then
-        if ambienceStartTime == nil then ambienceStartTime = curTime end
+        if last.ambient.start == nil then last.ambient.start = curTime end
         lastCombatState = btb.isInCombat
         pendingSwitch, pendingTrack = nil, nil
         btb.FireNodeByClass("condition.IN_COMBAT_BTB", "isincombat", btb.isInCombat and 1 or 0)
         if btb.isInCombat then
             btb.FireNodeByClass("event.COMBAT_START_BTB", "start", 1)
-            combatStartTime = curTime
+            last.combat.start = curTime
             combatPeak = btb.threatLevel
             combatAfterglowTime = nil
             combatAfterglowStage = -1
@@ -1178,7 +1170,7 @@ timer.Create("BattleBeats_ClientCombatCheck", 0.5, 0, function()
         else
             btb.FireNodeByClass("event.AMBIENT_START_BTB", "start", 1)
             btb.SetFade("combat no enemies", nil, 3, false) -- just to be safe
-            ambienceStartTime = curTime
+            last.ambient.start = curTime
             combatAfterglowTime = curTime
             combatAfterglowStage = -1
             if btb.disableAmbient then
@@ -1209,7 +1201,7 @@ timer.Create("BattleBeats_ClientCombatCheck", 0.5, 0, function()
         if not npcTrack then return end
         local newPriority = getTrackPriority(npcTrack)
 
-        if npcTrack ~= lastCombatTrack and npcTrack ~= pendingTrack then
+        if npcTrack ~= last.combat.track and npcTrack ~= pendingTrack then
             local shouldSwitch = false
 
             if newPriority > 0 then

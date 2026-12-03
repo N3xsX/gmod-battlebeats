@@ -689,7 +689,6 @@ local function disabledWhen(opt, cvar, value, reason)
 end
 
 local function buildSpec()
-    local scrW, scrH = ScrW(), ScrH()
     local ls2, lv2 = { "None" }, { "" }
     for i = 2, #ls do
         ls2[#ls2 + 1] = ls[i]
@@ -743,17 +742,17 @@ local function buildSpec()
                         toggle("#btb.options.noti.show_nombat", "battlebeats_skip_nombat_names", "#btb.options.noti.show_nombat_tip"),
                         toggle("#btb.options.noti.pack_name", "battlebeats_show_notification_pack_name", "#btb.options.noti.pack_name_tip", "tooltips/showname.png")
                     },
+                    toggle("#btb.options.noti.upnext", "battlebeats_show_notification_upnext", "#btb.options.noti.upnext_tip"),
                     toggle("#btb.options.noti.preview", "battlebeats_show_preview_notification", "#btb.options.noti.preview_tip", "tooltips/showprev.png"),
                     toggle("#btb.options.noti.visualizer", "battlebeats_show_notification_visualizer", "#btb.options.noti.visualizer_tip", "tooltips/showbars.png"),
-                    stepper("#btb.options.noti.x_pos", "battlebeats_notif_x", 0, scrW, "\n"),
-                    stepper("#btb.options.noti.y_pos", "battlebeats_notif_y", 0, scrH, "\n"),
+                    space(10),
+                    button("#btb.options.noti.pos_edit", "battlebeats_edit_notification_pos"),
                 }
             },
             {
                 name = L("btb.options.cat.subtitles"),
                 rows = {
                     toggle("#btb.options.sub.enable_sub", "battlebeats_subtitles_enabled"),
-                    stepper("#btb.options.sub.sub_height", "battlebeats_subtitles_y", 0, scrH, "\n"),
                     toggle("#btb.options.sub.static", "battlebeats_subtitles_static", "#btb.options.sub.static_tip"),
                     combo("#btb.options.sub.combo", "battlebeats_subtitles_mode", {"#btb.options.sub.combo1", "#btb.options.sub.combo2"}, "#btb.options.sub.combo_tip"),
                     {
@@ -761,6 +760,8 @@ local function buildSpec()
                         combo("#btb.options.sub.lang", "battlebeats_subtitles_lang", ls, "#btb.options.sub.lang_tip", lv),
                         combo("#btb.options.sub.lang2", "battlebeats_subtitles_lang2", ls2, "#btb.options.sub.lang2_tip", lv2)
                     },
+                    space(10),
+                    button("#btb.options.sub.pos_edit", "battlebeats_edit_subtitles_pos"),
                 }
             },
             {
@@ -1147,10 +1148,6 @@ function btb.createOptions(panel)
     BuildTabs()
 end
 
-local defaultX = tostring(ScrW() - 310)
-local defaultY = tostring(ScrH() / 6)
-local subdefaultY = tostring(ScrH() - 200)
-
 local confirmations = {}
 local function confirmAction(id, timeout)
     local now = CurTime()
@@ -1236,11 +1233,6 @@ concommand.Add("battlebeats_restore_defaults", function()
     RunConsoleCommand("battlebeats_visualizer_smooth", "1")
     RunConsoleCommand("battlebeats_skip_nombat_names", "1")
     RunConsoleCommand("battlebeats_show_status_bar", "1")
-
-    RunConsoleCommand("battlebeats_notif_x", defaultX)
-    RunConsoleCommand("battlebeats_notif_y", defaultY)
-
-    RunConsoleCommand("battlebeats_subtitles_y", subdefaultY)
 end)
 
 concommand.Add("battlebeats_clean_cache", function()

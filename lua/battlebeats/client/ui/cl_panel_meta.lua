@@ -3,6 +3,7 @@ local btb = BATTLEBEATS
 
 local DrawRect, SetDrawColor = surface.DrawRect, surface.SetDrawColor
 local sqrt, floor = math.sqrt, math.floor
+local L = language.GetPhrase
 
 local cache = {}
 local function buildCorner(R, t)
@@ -668,4 +669,251 @@ function PANEL:BTB_SetTitleBig(title, isCentered)
     frameTitle:SetFont("Trebuchet24")
     frameTitle:SetTextColor(color_white)
     return frameTitle
+end
+
+--MARK:HUD POSITIONS
+local positionsFile = "battlebeats/hud_positions.json"
+local positionsCache = nil
+local mClamp = math.Clamp
+
+local function loadPositions()
+    if positionsCache then return positionsCache end
+    positionsCache = {}
+    if file.Exists(positionsFile, "DATA") then
+        local data = util.JSONToTable(file.Read(positionsFile, "DATA") or "")
+        if istable(data) then
+            for id, pos in pairs(data) do
+                if istable(pos) and isnumber(pos.x) and isnumber(pos.y) then
+                    positionsCache[id] = { x = mClamp(pos.x, 0, 1), y = mClamp(pos.y, 0, 1) }
+                end
+            end
+        end
+    end
+    return positionsCache
+end
+
+local function savePositions()
+    file.Write(positionsFile, util.TableToJSON(positionsCache or {}, true))
+end
+
+function btb.hasHudPos(id)
+    return loadPositions()[id] ~= nil
+end
+
+function btb.getHudPos(id, defaultX, defaultY)
+    local pos = loadPositions()[id]
+    if pos then return pos.x, pos.y end
+    return defaultX or 0.5, defaultY or 0.5
+end
+
+function btb.setHudPos(id, fx, fy)
+    fx, fy = mClamp(fx, 0, 1), mClamp(fy, 0, 1)
+    loadPositions()[id] = { x = fx, y = fy }
+    savePositions()
+end
+
+function btb.resetHudPos(id)
+    if not loadPositions()[id] then return end
+    positionsCache[id] = nil
+    savePositions()
+end
+
+function btb.hudPosToPixels(fx, fy, w, h)
+    return math.Round(fx * math.max(ScrW() - w, 0)), math.Round(fy * math.max(ScrH() - h, 0))
+end
+
+function btb.pixelsToHudPos(x, y, w, h)
+    local rangeX, rangeY = ScrW() - w, ScrH() - h
+    return rangeX > 0 and mClamp(x / rangeX, 0, 1) or 0.5, rangeY > 0 and mClamp(y / rangeY, 0, 1) or 0.5
+end
+
+--MARK:HUD POSITION EDITOR
+local cEditorDim = Color(0, 0, 0, 150)
+local cGuide = Color(255, 255, 255, 35)
+local cGuideActive = Color(255, 210, 0, 200)
+local cOutline = Color(255, 255, 255, 120)
+
+local function makeEditorButton(parent, text, x, w, accent, onClick)
+    local btn = vgui.Create("DButton", parent)
+    btn:SetPos(x, 0)
+    btn:SetSize(w, 32)
+    btn:SetText("")
+    btn:SetCursor("hand")
+    btn.Paint = function(self, bw, bh)
+        local hov = animHover(self, "Hov", self:IsHovered())
+        draw.RoundedBox(8, 0, 0, bw, bh, accent)
+        draw.RoundedBox(7, 1, 1, bw - 2, bh - 2, LerpColor(hov, C.C50, C.C70))
+        draw.SimpleText(text, "BattleBeats_Font", bw / 2, bh / 2, color_white, TC, TC)
+    end
+    btn.DoClick = function() onClick() end
+    return btn
+end
+
+function btb.openPositionEditor(id, w, h, drawPreview, opts)
+    opts = opts or {}
+    if IsValid(btb.positionEditor) then btb.positionEditor:Remove() end
+
+    local defaultX, defaultY = opts.defaultX or 0.5, opts.defaultY or 0.5
+    local fx, fy = btb.getHudPos(id, defaultX, defaultY)
+    local snapThreshold = 14
+    local dragging = false
+    local grabX, grabY = 0, 0
+    local closed = false
+
+    local overlay = vgui.Create("DPanel")
+    btb.positionEditor = overlay
+    overlay:SetSize(ScrW(), ScrH())
+    overlay:SetPos(0, 0)
+    overlay:SetZPos(32767)
+    overlay:MakePopup()
+    overlay:SetAlpha(0)
+    overlay:AlphaTo(255, 0.15, 0)
+
+    if opts.onOpen then opts.onOpen() end
+
+    local function closeEditor(save)
+        if closed then return end
+        closed = true
+        if save then btb.setHudPos(id, fx, fy) end
+        if opts.onClose then opts.onClose(save, fx, fy) end
+        if IsValid(overlay) then overlay:Remove() end
+    end
+
+    local function getRect()
+        local x, y = btb.hudPosToPixels(fx, fy, w, h)
+        return x, y
+    end
+
+    overlay.Paint = function(self, sw, sh)
+        surface.SetDrawColor(cEditorDim)
+        surface.DrawRect(0, 0, sw, sh)
+
+        local x, y = getRect()
+        local centeredX = math.abs(fx - 0.5) < 0.0001
+        local centeredY = math.abs(fy - 0.5) < 0.0001
+
+        surface.SetDrawColor(centeredX and cGuideActive or cGuide)
+        surface.DrawRect(math.floor(sw / 2), 0, 1, sh)
+        surface.SetDrawColor(centeredY and cGuideActive or cGuide)
+        surface.DrawRect(0, math.floor(sh / 2), sw, 1)
+
+        surface.SetDrawColor(cGuideActive)
+        if fx <= 0 then surface.DrawRect(0, 0, 2, sh) end
+        if fx >= 1 then surface.DrawRect(sw - 2, 0, 2, sh) end
+        if fy <= 0 then surface.DrawRect(0, 0, sw, 2) end
+        if fy >= 1 then surface.DrawRect(0, sh - 2, sw, 2) end
+
+        if drawPreview then drawPreview(x, y, w, h) end
+
+        local mx, my = self:CursorPos()
+        local hovered = dragging or (mx >= x and mx <= x + w and my >= y and my <= y + h)
+        surface.SetDrawColor(hovered and C.Yellow or cOutline)
+        surface.DrawOutlinedRect(x - 1, y - 1, w + 2, h + 2, 2)
+
+        local label = string.format("X: %.1f%%   Y: %.1f%%", fx * 100, fy * 100)
+        local labelY = (y + h + 28 > sh) and (y - 22) or (y + h + 8)
+        draw.SimpleText(label, "BattleBeats_Font", x + w / 2, labelY, color_white, TC, TT)
+
+        draw.SimpleText(opts.title or L("btb.editor.edit_pos"), "Trebuchet24", sw / 2, 30, color_white, TC, TT)
+        draw.SimpleText(L("btb.editor.edit_tip"), "BattleBeats_Font", sw / 2, 62, C.Dim, TC, TT)
+    end
+
+    overlay.Think = function(self)
+        if gui.IsGameUIVisible() then
+            gui.HideGameUI()
+            closeEditor(false)
+            return
+        end
+
+        if self:GetWide() ~= ScrW() or self:GetTall() ~= ScrH() then
+            self:SetSize(ScrW(), ScrH())
+        end
+
+        local x, y = getRect()
+        local mx, my = self:CursorPos()
+        self:SetCursor((dragging or (mx >= x and mx <= x + w and my >= y and my <= y + h)) and "sizeall" or "arrow")
+
+        if not dragging then return end
+
+        local rangeX, rangeY = math.max(ScrW() - w, 0), math.max(ScrH() - h, 0)
+        local px = mClamp(mx - grabX, 0, rangeX)
+        local py = mClamp(my - grabY, 0, rangeY)
+
+        if not input.IsKeyDown(KEY_LCONTROL) then
+            local cx, cy = rangeX / 2, rangeY / 2
+            if math.abs(px - cx) <= snapThreshold then
+                px = cx
+            elseif px <= snapThreshold then
+                px = 0
+            elseif px >= rangeX - snapThreshold then
+                px = rangeX
+            end
+
+            if math.abs(py - cy) <= snapThreshold then
+                py = cy
+            elseif py <= snapThreshold then
+                py = 0
+            elseif py >= rangeY - snapThreshold then
+                py = rangeY
+            end
+        end
+
+        fx = rangeX > 0 and px / rangeX or 0.5
+        fy = rangeY > 0 and py / rangeY or 0.5
+    end
+
+    overlay.OnMousePressed = function(self, code)
+        if code ~= MOUSE_LEFT then return end
+        local x, y = getRect()
+        local mx, my = self:CursorPos()
+        if mx < x or mx > x + w or my < y or my > y + h then return end
+        dragging = true
+        grabX, grabY = mx - x, my - y
+        self:MouseCapture(true)
+    end
+
+    overlay.OnMouseReleased = function(self, code)
+        if code ~= MOUSE_LEFT then return end
+        dragging = false
+        self:MouseCapture(false)
+    end
+
+    overlay.OnKeyCodePressed = function(self, key)
+        if key == KEY_ENTER or key == KEY_PAD_ENTER then
+            closeEditor(true)
+            return
+        end
+        local step = input.IsKeyDown(KEY_LSHIFT) and 10 or 1
+        local dx, dy = 0, 0
+        if key == KEY_LEFT then dx = -step
+        elseif key == KEY_RIGHT then dx = step
+        elseif key == KEY_UP then dy = -step
+        elseif key == KEY_DOWN then dy = step end
+        if dx == 0 and dy == 0 then return end
+
+        local x, y = getRect()
+        fx, fy = btb.pixelsToHudPos(x + dx, y + dy, w, h)
+    end
+
+    overlay.OnRemove = function()
+        closeEditor(false)
+    end
+
+    local bar = vgui.Create("DPanel", overlay)
+    bar:SetSize(3 * 140 + 2 * 10, 32)
+    bar:SetPos((ScrW() - bar:GetWide()) / 2, ScrH() - 70)
+    bar.Paint = nil
+
+    makeEditorButton(bar, L("btb.ps.ts.rmb.assign_save"), 0, 140, C.Yellow, function()
+        surface.PlaySound("btb_switch_on.mp3")
+        closeEditor(true)
+    end)
+    makeEditorButton(bar, L("btb.common.reset"), 150, 140, C.Cut, function()
+        fx, fy = defaultX, defaultY
+    end)
+    makeEditorButton(bar, L("btb.main.volume_cancel"), 300, 140, C.Warn, function()
+        closeEditor(false)
+    end)
+
+    return overlay
 end

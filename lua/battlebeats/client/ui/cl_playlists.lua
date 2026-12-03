@@ -576,7 +576,7 @@ function btb.openPlaylistEditor(title, func)
     end
 
     --MARK: frame
-    local fw, fh = 1100, 824
+    local fw, fh = 1100, 770
     local hd = 44
     frame = vgui.Create("DFrame")
     local f = frame
@@ -596,7 +596,7 @@ function btb.openPlaylistEditor(title, func)
         surface.DrawRect(0, hd - 1, w, 1)
         draw.SimpleText("Playlist", "Trebuchet24", 27, hd / 2 - 7, C.Yellow, TL, TC)
         draw.SimpleText("BattleBeats", "HudSelectionText", 18, hd / 2 + 8, C.Yellow, TL, TC)
-        local status = dirty and "● Unsaved changes" or (isEdit and "Editing" or "New playlist")
+        local status = dirty and "◦   Unsaved changes" or (isEdit and "Editing" or "New playlist")
         draw.SimpleText(status, "DermaDefaultBold", 130, hd / 2, dirty and C.Yellow or C.Dim, TL, TC)
         btb.drawRoundedOutline(12, 0, 0, w, h, 1, C.Yellow)
     end
@@ -1161,7 +1161,7 @@ function btb.openPlaylistEditor(title, func)
         f:Close()
     end
 
-    makeButton(f, 12, 772, fw - 24, 40, function() return L("btb.ps.ts.rmb.assign_save") end, doSave, {font = "Trebuchet24", tip = "Ctrl+S" })
+    makeButton(f, fw - 215, 52, 200, 28, function() return L("btb.ps.ts.rmb.assign_save") end, doSave, {tip = "Ctrl+S" })
 
     --MARK: keyboard
     f.OnKeyCodePressed = function(self, key)

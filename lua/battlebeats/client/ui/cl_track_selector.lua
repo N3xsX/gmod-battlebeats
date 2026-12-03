@@ -463,6 +463,38 @@ function BATTLEBEATS.createTrackList(ctx, parent, trackType, selectedPack)
     end
 
     --MARK: preview
+    local upNextLead = 10
+    local upNextShownFor
+    local function resetUpNext()
+        if upNextShownFor then btb.hideUpNextNotification() end
+        upNextShownFor = nil
+    end
+
+    local function checkUpNext(station)
+        local curTrack = btb.currentPreviewTrack
+
+        if upNextShownFor and upNextShownFor ~= curTrack then resetUpNext() end
+        if upNextShownFor == curTrack then
+            if station:GetLength() - station:GetTime() > upNextLead + 1 then resetUpNext() end
+            return
+        end
+
+        if station.isYoutube or ctx.isLooping() or not showPreviewNotification:GetBool() then return end
+
+        local len = station:GetLength()
+        if len <= 0 then return end
+
+        local remaining = len - station:GetTime()
+        if remaining > upNextLead or remaining <= 0 then return end
+
+        local nextTrack = btb.getNextPreviewTrack(1)
+        if not nextTrack or nextTrack == curTrack then return end
+
+        upNextShownFor = curTrack
+        local nextName = btb.getTrackData(nextTrack).alias or btb.FormatTrackName(nextTrack)
+        btb.showUpNextNotification(nextName, nil, upNextLead, true)
+    end
+
     local function playItem(it)
         ui.changesMade = true
         ui.previewList = ui.currentFilteredTracks
@@ -503,6 +535,9 @@ function BATTLEBEATS.createTrackList(ctx, parent, trackType, selectedPack)
                     end
                     if IsValid(btb.currentPreviewStation) then
                         btb.currentPreviewPosition = btb.currentPreviewStation:GetTime()
+                        checkUpNext(btb.currentPreviewStation)
+                    else
+                        resetUpNext()
                     end
                 end)
             end

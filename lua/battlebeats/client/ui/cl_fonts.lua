@@ -54,9 +54,24 @@ surface.CreateFont("BattleBeats_Meta", {
     weight = 500,
     extended = true
 })
+
 surface.CreateFont("BattleBeats_Chip", {
     font = "Trebuchet MS",
     size = 18,
     weight = 700,
+    extended = true
+})
+
+surface.CreateFont("BattleBeats_ChangelogText", {
+    font = "Roboto",
+    size = 18,
+    weight = 500,
+    extended = true
+})
+
+surface.CreateFont("BattleBeats_ChangelogSection", {
+    font = "Roboto",
+    size = 20,
+    weight = 800,
     extended = true
 })
