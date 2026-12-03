@@ -1,11 +1,102 @@
+
 [
     {
-        "version": "3.0.4",
+        "version": "3.0.3",
         "sections": {
-            "added": ["test", "test"],
-            "changed": ["test"],
-            "fixed": ["test"],
-            "removed": ["test"]
+            "added": [
+                "This changelog screen ¯\\_(ツ)_/¯",
+                "Playlist support for YT radio, you can now queue tracks from playlists",
+                "A new way to change the position of notifications and subtitles"
+            ],
+            "changed": [
+                "Notification and subtitle positions are now stored as percentages, so changing the screen resolution won't affect their position",
+                "Repositioned the save button in the playlist creator to make it easier to save playlists on lower screen resolutions"
+            ],
+            "fixed": [],
+            "removed": []
         }
+    },
+        {
+        "version": "3.0.2",
+        "sections": {
+            "added": [
+                "A radio with support for YouTube links"
+            ],
+            "changed": [
+                "Duplicate packs will now be skipped instead of throwing an error, with a message printed to the console"
+            ],
+            "fixed": [],
+            "removed": []
+        }
+    },
+        {
+        "version": "3.0.1",
+        "sections": {
+            "added": [
+                "Experimental beta version of sound scripts, currently used for testing Project Zomboid audio scripts"
+            ],
+            "changed": [],
+            "fixed": [],
+            "removed": []
+        }
+    },
+
+{
+    "version": "3.0.0",
+    "sections": {
+        "added": [
+            "Remastered main UI",
+            "New volume control: click the icon to mute/unmute, hover to expand the slider, and use the mouse wheel to fine-tune the volume. It snaps to 100%; hold Shift to disable snapping",
+            "Scroll indicator at the bottom of the pack list, click it to scroll down when more packs are available",
+            "Live pack verification progress in debug mode, showing checked tracks and error count. Click Verify again to cancel",
+            "Pack verification report with a summary and the first errors displayed at the top of the pack list",
+            "Failing tracks are now listed in broken packs' tooltips",
+            "Remastered playlist UI",
+            "Track counts in the Ambient / Combat tabs",
+            "Alphabetically sorted playlist library with collapsible packs and Expand all / Collapse all buttons",
+            "Buttons to add entire packs or all currently shown tracks to a playlist",
+            "Search on the playlist side",
+            "Hide added switch in the playlist library",
+            "Multi-select with Ctrl / Shift and Ctrl+A in both playlist panels",
+            "Drag & drop reordering of multiple tracks, with a drop indicator and auto-scroll",
+            "Move up / move down buttons in the playlist editor",
+            "Undo / Redo (Ctrl+Z / Ctrl+Y)",
+            "Shuffle, Sort A-Z, Clear and Fix missing buttons in the playlist editor",
+            "Warning about unsaved changes when closing the playlist editor",
+            "Keyboard shortcuts in the playlist editor: Del, Enter, Space (play / pause), Up / Down (browse), Ctrl+Up / Ctrl+Down (move), Ctrl+S (save)",
+            "Remastered track selector UI",
+            "Virtualized track list: only visible rows are drawn, allowing huge packs to scroll smoothly",
+            "Clickable filter chips with live counts: Favorites, Enabled, Disabled, Assigned NPC, Renamed, Trimmed, Custom volume and Lyrics. Filters can be combined and Reset clears them all",
+            "Multi-select in the track selector: Ctrl+Click, Shift+Click, Ctrl+A",
+            "Bulk actions bar for favoriting, enabling/disabling and adding/removing tracks from playlists. Applies to selected tracks, or all shown tracks when nothing is selected",
+            "Bulk context menu when right-clicking a multi-selection",
+            "Keyboard controls in the track selector: Up/Down/Home/End to navigate, Enter/Space to play, E to enable/disable, F to favorite",
+            "Quick action buttons on hover: volume, trim, rename, assign NPC (combat) and more",
+            "One-click favorite star on the left of every track row",
+            "Enable/disable switch replacing the old banner",
+            "Animated equalizer indicator for the currently playing track"
+        ],
+        "changed": [
+            "Redesigned the main UI bottom bar to match the new UI style",
+            "Reworked info, warning and error notices at the top of the pack list",
+            "Cleaned up and optimized the menu code. Layout is now only recalculated when something changes",
+            "Redesigned the playlist UI to match the new UI style",
+            "Playlist library search now also matches pack names",
+            "Redesigned the track selector UI to match the new UI style",
+            "Replaced the old Options dropdown with the new bulk actions bar",
+            "Player panel can now be minimized"
+        ],
+        "fixed": [
+            "Verify button duplicating after refreshing the pack list",
+            "Copy track list reordering tracks in a pack",
+            "Loop / skip excluded state remaining active after reopening the menu",
+            "Autoplay switching to the wrong track when viewing other packs",
+            "Previewed tracks with subtitles not starting their subtitles during preview"
+        ],
+        "removed": [
+            "Old Options dropdown in the track selector"
+        ]
     }
+}
+
 ]
