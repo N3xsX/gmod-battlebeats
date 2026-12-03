@@ -1,7 +1,11 @@
-{
-    "3.0.3": [
-        "Added playlist support to YT Radio. You can now queue tracks directly from playlists",
-        "Added a new way to reposition notifications and subtitles",
-        "Moved the save button in the playlist creator to make it easier to access on lower screen resolutions"
-    ]
-}
+[
+    {
+        "version": "3.0.4",
+        "sections": {
+            "added": ["test", "test"],
+            "changed": ["test"],
+            "fixed": ["test"],
+            "removed": ["test"]
+        }
+    }
+]
