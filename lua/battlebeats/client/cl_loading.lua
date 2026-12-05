@@ -578,7 +578,7 @@ hook.Add("InitPostEntity", "BattleBeats_StartMusic", function()
     btb.ValidatePacks()
 
 
-    timer.Simple(5, function()
+    timer.Simple(3, function()
         if notifiedVersionCvar:GetString() == btb.currentVersion then return end
         chat.AddText(
             Color(255, 255, 0), "[BattleBeats] ",

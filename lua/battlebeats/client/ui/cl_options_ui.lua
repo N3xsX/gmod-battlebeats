@@ -774,6 +774,8 @@ local function buildSpec()
                             toggle("#btb.spawnmenu.general.npc_combat", "battlebeats_npc_combat", "#btb.spawnmenu.general.npc_combat_tip"),
                             toggle("#btb.spawnmenu.general.enable_assigned", "battlebeats_enable_assigned_tracks", "#btb.spawnmenu.general.enable_assigned_tip"),
                             stepper("#btb.options.mplayer.fav_weight", "battlebeats_favorite_weight", 1, 10, "#btb.options.mplayer.fav_weight_tip"),
+                            toggle("#btb.options.mplayer.no_repeat", "battlebeats_no_repeat", "#btb.options.mplayer.no_repeat_tip"),
+                            combo("#btb.options.mplayer.random_mode", "battlebeats_random_mode", {"#btb.options.mplayer.random_mode_1", "#btb.options.mplayer.random_mode_2", "#btb.options.mplayer.random_mode_3", "#btb.options.mplayer.random_mode_4"}, "#btb.options.mplayer.random_mode_tip"),
                         }
                     },
                     {

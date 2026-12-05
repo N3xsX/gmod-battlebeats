@@ -1,7 +1,7 @@
 BATTLEBEATS = BATTLEBEATS or {}
 local btb = BATTLEBEATS
 
-btb.currentVersion = "3.0.3"
+btb.currentVersion = "3.0.4"
 
 local last = {
     ambient = {length = 0, totalLength = nil, track = nil, position = nil, start = nil},
@@ -68,6 +68,8 @@ local showPreviewNotification = CreateClientConVar("battlebeats_show_preview_not
 local forceCombat = CreateClientConVar("battlebeats_force_combat", "0", true, false, "", 0, 1)
 local disableFade = CreateClientConVar("battlebeats_disable_fade", "0", true, false, "", 0, 1)
 local favMultiplier = CreateClientConVar("battlebeats_favorite_weight", "3", true, false, "", 1, 10)
+local randomMode = CreateClientConVar("battlebeats_random_mode", "0", true, false, "", 0, 3)
+local noRepeat = CreateClientConVar("battlebeats_no_repeat", "0", true, false, "", 0, 1)
 
 local enableSubtitles = CreateClientConVar("battlebeats_subtitles_enabled", "1", true, false, "", 0, 1)
 
@@ -355,11 +357,69 @@ local function same(t1, t2)
     return p1 ~= nil and p1 == p2
 end
 
+local modePower = {[0] = 0, [1] = 0.5, [2] = 1, [3] = 1}
+local playedTracks = { combat = {}, ambient = {} }
+
 local function getPackTracks(packName, isCombat)
     local pk = btb.musicPacks[packName]
     if not pk then return {} end
     if isCombat then return pk.combat or {} end
     return pk.ambient or {}
+end
+
+local function applyShuffleBag(tracks, played, perPack)
+    local groups = {}
+    for _, track in ipairs(tracks) do
+        local key = perPack and btb.getTrackData(track, true).pack or ""
+        local group = groups[key]
+        if not group then
+            group = { all = {}, fresh = {} }
+            groups[key] = group
+        end
+        group.all[#group.all + 1] = track
+        if not played[track] then group.fresh[#group.fresh + 1] = track end
+    end
+    local result = {}
+    for _, group in pairs(groups) do
+        if #group.fresh == 0 then
+            for _, track in ipairs(group.all) do played[track] = nil end
+            group.fresh = group.all
+        end
+        table.Add(result, group.fresh)
+    end
+    return result
+end
+
+local function removeLastPack(tracks, lastTrack)
+    if not lastTrack then return tracks end
+    local lastPack = btb.getTrackData(lastTrack, true).pack
+    local filtered = {}
+    for _, track in ipairs(tracks) do
+        if btb.getTrackData(track, true).pack ~= lastPack then
+            filtered[#filtered + 1] = track
+        end
+    end
+    return #filtered > 0 and filtered or tracks
+end
+
+local function pickWeighted(tracks, power, favMul)
+    local weights, packs, packTotals = {}, {}, {}
+    for i, track in ipairs(tracks) do
+        weights[i] = btb.getTrackData(track).fav and favMul or 1
+        packs[i] = btb.getTrackData(track, true).pack or ""
+        packTotals[packs[i]] = (packTotals[packs[i]] or 0) + weights[i]
+    end
+    local total = 0
+    for i = 1, #tracks do
+        weights[i] = weights[i] / packTotals[packs[i]] ^ power
+        total = total + weights[i]
+    end
+    local r = math.random() * total
+    for i, track in ipairs(tracks) do
+        r = r - weights[i]
+        if r <= 0 then return track end
+    end
+    return tracks[#tracks]
 end
 
 function btb.GetRandomTrack(packs, isCombat, previousTrack, exclusivePlayOnly)
@@ -416,24 +476,20 @@ function btb.GetRandomTrack(packs, isCombat, previousTrack, exclusivePlayOnly)
             end
         end
         if #availableTracks > 0 then
-            local chosen
-            local fmul = favMultiplier:GetInt()
-            if fmul <= 1 then
-                chosen = availableTracks[math.random(#availableTracks)]
-            else
-                local n = 0
-                for _, t in ipairs(availableTracks) do n = n + (btb.getTrackData(t).fav and fmul or 1) end
-                local r = math.random(n)
-                for _, t in ipairs(availableTracks) do
-                    r = r - (btb.getTrackData(t).fav and fmul or 1)
-                    if r <= 0 then
-                        chosen = t
-                        break
-                    end
-                end
+            local mode = randomMode:GetInt()
+            local power = modePower[mode] or 0
+            local played = isCombat and playedTracks.combat or playedTracks.ambient
+            if noRepeat:GetBool() then
+                availableTracks = applyShuffleBag(availableTracks, played, power > 0)
             end
+            if mode == 3 then
+                local lastTrack = isCombat and last.combat.track or last.ambient.track
+                availableTracks = removeLastPack(availableTracks, lastTrack)
+            end
+            local chosen = pickWeighted(availableTracks, power, math.max(favMultiplier:GetInt(), 1))
             local override = hook.Run("BattleBeats_OnTrackSelected", chosen, isCombat)
-            if isstring(override) then return override end
+            if isstring(override) then chosen = override end
+            played[chosen] = true
             return chosen
         else
             local fallbackTrack = allTracks[math.random(#allTracks)]

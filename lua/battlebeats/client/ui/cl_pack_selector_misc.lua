@@ -1230,10 +1230,10 @@ end
 
 --MARK:Changelog
 local changelogSections = {
-    added = { label = "Added", color = Color(110, 220, 120) },
-    changed = { label = "Changed", color = C.Yellow },
-    fixed = { label = "Fixed", color = Color(100, 180, 255) },
-    removed = { label = "Removed", color = Color(230, 90, 90) },
+    added = { label = "#btb.ps.cl.added", color = Color(110, 220, 120) },
+    changed = { label = "#btb.ps.cl.changed", color = C.Yellow },
+    fixed = { label = "#btb.ps.cl.fixed", color = Color(100, 180, 255) },
+    removed = { label = "#btb.ps.cl.removed", color = Color(230, 90, 90) },
 }
 local changelogFont = "BattleBeats_ChangelogText"
 
@@ -1255,7 +1255,7 @@ local function buildChangelogLayout(entry)
         h = h + 10
     end
     if #rows == 0 then
-        rows[1] = { y = h, lines = { "No details for this version" }, color = C.Dim, dim = true }
+        rows[1] = { y = h, lines = {"#btb.ps.cl.no_details"}, color = C.Dim, dim = true }
         h = h + changelogLineH + 10
     end
     return rows, h + 4
@@ -1273,10 +1273,13 @@ local function makeChangelogCard(parent, entry)
     card:DockMargin(0, 0, 8, 10)
     card:SetTall(height)
     card.Paint = function(self, w, h)
-        draw.RoundedBox(10, 0, 0, w, h, C.Card)
+        if isCurrent then
+            draw.RoundedBox(10, 0, 0, w, h, C.Yellow)
+        end
+        draw.RoundedBox(10, 1, 1, w - 2, h - 2, C.Card)
         draw.SimpleText(versionText, "Trebuchet24", 14, 20, C.Yellow, TL, TC)
         if isCurrent then
-            draw.SimpleText("◦   CURRENT", "DermaDefaultBold", 24 + versionW, 21, C.C200, TL, TC)
+            draw.SimpleText("◦   " .. L("btb.ps.cl.current"), "DermaDefaultBold", 24 + versionW, 21, C.C200, TL, TC)
         end
         if entry.date ~= "" then
             draw.SimpleText(entry.date, "DermaDefault", w - 14, 20, C.Dim, TR, TC)
@@ -1303,7 +1306,7 @@ end
 function btb.openChangelog(parent)
     if IsValid(btb.changelogModal) then return end
 
-    local bg, box = createModal(parent, 620, 540, "Changelog")
+    local bg, box = createModal(parent, 620, 540, "#btb.ps.cl.title")
     btb.changelogModal = bg
 
     local state = "loading"
@@ -1313,12 +1316,12 @@ function btb.openChangelog(parent)
     scroll.PaintOver = function(self, w, h)
         if state == "ok" then return end
         if state == "loading" then
-            draw.SimpleText("Loading changelog" .. string.rep(".", math.floor(CurTime() * 3) % 4), "Trebuchet18", w / 2, h / 2, C.Dim, TC, TC)
+            draw.SimpleText(L("btb.ps.cl.loading") .. string.rep(".", math.floor(CurTime() * 3) % 4), "Trebuchet18", w / 2, h / 2, C.Dim, TC, TC)
         elseif state == "error" then
-            draw.SimpleText("Could not load the changelog", "Trebuchet18", w / 2, h / 2 - 10, C.Warn, TC, TC)
-            draw.SimpleText("Check your connection or open GitHub", "DermaDefault", w / 2, h / 2 + 12, C.Dim, TC, TC)
+            draw.SimpleText("#btb.ps.cl.loading_error_1", "Trebuchet18", w / 2, h / 2 - 10, C.Warn, TC, TC)
+            draw.SimpleText("#btb.ps.cl.loading_error_2", "DermaDefault", w / 2, h / 2 + 12, C.Dim, TC, TC)
         else
-            draw.SimpleText("No changelog entries yet", "Trebuchet18", w / 2, h / 2, C.Dim, TC, TC)
+            draw.SimpleText("#btb.ps.cl.no_entries", "Trebuchet18", w / 2, h / 2, C.Dim, TC, TC)
         end
     end
 
@@ -1342,12 +1345,12 @@ function btb.openChangelog(parent)
         end, force)
     end
 
-    makeButton(box, 90, 498, 140, 30, "Retry", function() load(true) end, {
+    makeButton(box, 90, 498, 140, 30, L("btb.ps.cl.retry"), function() load(true) end, {
         enabled = function() return state == "error" end
     })
-    makeButton(box, 240, 498, 140, 30, "GitHub", function()
+    makeButton(box, 240, 498, 140, 30, L("btb.ps.cl.github"), function()
         gui.OpenURL(btb.changelog.pageUrl)
-    end, { tip = "Open releases page in browser" })
+    end, { tip = "#btb.ps.cl.github_tip" })
     makeButton(box, 390, 498, 140, 30, L("btb.main.volume_cancel"), function() bg:Remove() end)
 
     btb.changelog.markSeen()
