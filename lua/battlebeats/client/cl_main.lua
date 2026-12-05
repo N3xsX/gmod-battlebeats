@@ -1,7 +1,7 @@
 BATTLEBEATS = BATTLEBEATS or {}
 local btb = BATTLEBEATS
 
-btb.currentVersion = "3.0.4"
+btb.currentVersion = "3.0.5"
 
 local last = {
     ambient = {length = 0, totalLength = nil, track = nil, position = nil, start = nil},

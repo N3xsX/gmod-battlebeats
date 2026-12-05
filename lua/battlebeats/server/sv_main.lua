@@ -135,6 +135,23 @@ hook.Add("EntityFireBullets", "BattleBeats_TrackShooters", function(attacker)
     end
 end)
 
+local function getNpcEnemy(ent)
+    if ent.TIFSoldier then
+        if ent:GetTIFAware() < 3 then return nil end
+        return ent.tifPrimary
+    end
+    if ent.GetEnemy then
+        return ent:GetEnemy()
+    end
+end
+
+local function isNpcArmed(ent, curTime)
+    if ent.TIFSoldier then
+        return ent.tifWep ~= nil
+    end
+    return hasFirearm(ent, curTime)
+end
+
 local function CheckCombatState(ply)
     if not IsValid(ply) then return end
 
@@ -232,8 +249,8 @@ local function CheckCombatState(ply)
         }
         local ec = 0
         for _, ent in ipairs(nearbyEnts) do
-            if (ent:IsNPC() or ent:IsNextBot()) and ent.GetEnemy then
-                local enemy = ent:GetEnemy()
+            if ent:IsNPC() or ent:IsNextBot() then
+                local enemy = getNpcEnemy(ent)
                 if IsValid(enemy) and (enemy == ply or (NPCfightTriggersCombat and (enemy:IsNPC() or enemy:IsNextBot() or enemy:IsPlayer()))) then
                     local class = ent:GetClass()
                     if not BATTLEBEATS_server.ignoredNPCs[class] then
