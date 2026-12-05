@@ -1,5 +1,15 @@
-
 [
+    {
+        "version": "3.0.4",
+        "sections": {
+            "added": [
+                "New modes for random playback"
+            ],
+            "changed": [],
+            "fixed": [],
+            "removed": []
+        }
+    },
     {
         "version": "3.0.3",
         "sections": {
