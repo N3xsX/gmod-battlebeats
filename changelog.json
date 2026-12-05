@@ -1,5 +1,16 @@
 [
     {
+        "version": "3.0.5",
+        "sections": {
+            "added": [
+                "Support for Tactical Infantry Framework"
+            ],
+            "changed": [],
+            "fixed": [],
+            "removed": []
+        }
+    },
+    {
         "version": "3.0.4",
         "sections": {
             "added": [
