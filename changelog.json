@@ -1,5 +1,22 @@
 [
     {
+    "version": "3.0.6",
+    "sections": {
+        "added": [],
+        "changed": [
+            "Startup initialization is now protected against errors, so a failure in one step no longer silently cancels the rest of the loading process",
+            "Reloading packs after a failed startup now performs the full initialization instead of only reloading packs"
+        ],
+        "fixed": [
+            "Pack list being empty after joining a game when startup did not complete",
+            "Saved pack selection, track data and pack volumes being lost or reset after reloading packs following a failed startup",
+            "Closing the menu overwriting saved pack selection and track data with an empty state if startup did not complete",
+            "Error when using Clean unused tracks in the options menu"
+        ],
+        "removed": []
+        }
+    },
+    {
         "version": "3.0.5",
         "sections": {
             "added": [
