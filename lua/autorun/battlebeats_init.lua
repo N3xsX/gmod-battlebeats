@@ -12,7 +12,7 @@ local skipFiles = {
 
 local loadFirst = {
     "battlebeats/sh_battlebeats.lua",
-    "battlebeats/sh_inventory.lua",
+    --"battlebeats/sh_inventory.lua",
     "battlebeats/server/sv_main.lua",
     "battlebeats/server/sv_enforcer.lua",
 
