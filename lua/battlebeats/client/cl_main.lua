@@ -1,7 +1,7 @@
 BATTLEBEATS = BATTLEBEATS or {}
 local btb = BATTLEBEATS
 
-btb.currentVersion = "3.0.5"
+btb.currentVersion = "3.0.6"
 
 local last = {
     ambient = {length = 0, totalLength = nil, track = nil, position = nil, start = nil},
@@ -249,7 +249,7 @@ function btb.FadeMusic(st, fadeIn, fadeTime, isPreview)
         preview = isPreview
     }
 
-    btb.print(3, "FadeMusic", "Start", (fadeIn and "IN " or "OUT "), (isPreview and "[PREVIEW] " or "[AUTO] "), tostring(st), "targetVolume:", tostring(base))
+    btb.print(3, "FadeMusic", "Start", fadeIn and "IN " or "OUT ", isPreview and "[PREVIEW] " or "[AUTO] ", tostring(st), "targetVolume:", tostring(base))
 end
 
 local function fadeTo(volume, fadeTime)

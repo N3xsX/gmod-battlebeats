@@ -7,7 +7,7 @@ local LerpColor = shared.LerpColor
 local ColA = shared.ColA
 local animHover = shared.animHover
 local drawBlur = shared.drawBlur
-local makeSwitch= shared.makeSwitch
+local makeSwitch = shared.makeSwitch
 local makeSearch = shared.makeSearch
 local makeScroll = shared.makeScroll
 
@@ -1417,7 +1417,7 @@ local function buildPlayerPanel(ui)
     prog.OnMousePressed = function(self, code)
         if code ~= MOUSE_LEFT then return end
         self:MouseCapture(true)
-        seek((self:CursorPos()))
+        seek(self:CursorPos())
     end
     prog.OnMouseReleased = function(self) self:MouseCapture(false) end
 
@@ -1672,7 +1672,7 @@ local function buildRadioTab(ui)
     prog.OnMousePressed = function(self, code)
         if code ~= MOUSE_LEFT then return end
         self:MouseCapture(true)
-        seek((self:CursorPos()))
+        seek(self:CursorPos())
     end
     prog.OnMouseReleased = function(self)
         self:MouseCapture(false)
@@ -2398,7 +2398,6 @@ local function openBTBmenu()
 
     frame.OnClose = function()
         btb.ValidatePacks()
-        btb.saveTrackData()
         if IsValid(btb.optionsFrame) then btb.optionsFrame:Remove() end
         timer.Remove("BattleBeats_NextPreviewTrack")
         --btb.hideUpNextNotification()
@@ -2423,7 +2422,10 @@ local function openBTBmenu()
             btb.currentPreviewTrack = nil
         end
 
-        cookie.Set("battlebeats_selected_packs", util.TableToJSON(btb.currentPacks))
+        if btb.initialized then
+            btb.saveTrackData()
+            cookie.Set("battlebeats_selected_packs", util.TableToJSON(btb.currentPacks))
+        end
         if table.IsEmpty(btb.currentPacks) and IsValid(btb.currentStation) then
             btb.FadeMusic(btb.currentStation)
             btb.HideNotification()

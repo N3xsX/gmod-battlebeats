@@ -561,10 +561,8 @@ hook.Add("InitPostEntity", "BattleBeats_InitSubtitles", function()
     btb.InitializeSubtitles()
 end)
 
-hook.Add("InitPostEntity", "BattleBeats_StartMusic", function()
-    if game.IsDedicated() then btb.print(1, "Init", "BattleBeats is running on dedicated server, all server packs will be loaded as local") end
+local function initBattleBeats()
     loadTrackData()
-
     loadPackVolumes()
     findConflicts()
 
@@ -573,10 +571,19 @@ hook.Add("InitPostEntity", "BattleBeats_StartMusic", function()
     loadPlaylists()
     trackDataCache()
     btb.buildNPCTrackMap()
-    --
+
     loadSavedPacks()
     btb.ValidatePacks()
+    btb.initialized = true
+    hook.Run("battlebeats_packs_loaded")
+end
 
+btb.initialized = false
+hook.Add("InitPostEntity", "BattleBeats_StartMusic", function()
+    if game.IsDedicated() then btb.print(1, "Init", "BattleBeats is running on dedicated server, all server packs will be loaded as local") end
+
+    local ok, err = pcall(initBattleBeats)
+    if not ok then ErrorNoHalt("[BattleBeats] Init failed: " .. tostring(err) .. "\n") end
 
     timer.Simple(3, function()
         if notifiedVersionCvar:GetString() == btb.currentVersion then return end
@@ -595,11 +602,16 @@ concommand.Add("battlebeats_reload_packs", function()
     btb.musicPacks = {}
     btb.checking = false
     loadedWS = {}
+    if not btb.initialized then
+        pcall(initBattleBeats)
+        return
+    end
     loadPacks()
     loadPacksDebug()
     loadPlaylists()
     trackDataCache()
     btb.ValidatePacks()
+    hook.Run("battlebeats_packs_loaded")
 end)
 
 btb.print(1, "Init", "BattleBeats version " .. btb.currentVersion .. "_" .. jit.arch .. " loaded")

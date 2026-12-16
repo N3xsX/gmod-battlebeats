@@ -1282,5 +1282,5 @@ concommand.Add("battlebeats_clean_unused_tracks", function()
     surface.PlaySound("buttons/button14.wav")
 
     cleanupInvalidTracks(btb.packVolume)
-    btb.SavePackVolumes()
+    btb.savePackVolumes()
 end)
